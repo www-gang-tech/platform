@@ -13,6 +13,8 @@ decided. Four markers count:
 ``decision-topic``
     A meeting-summary topic named "… decisions" followed by its ``: …``
     paragraph, from which the sentences carrying a decision verb are kept.
+    A verb after a negation ("has not approved", "has not rejected") is not
+    that decision, and "no … was approved" is recorded as a non-decision.
 ``group-agreement``
     In formal notes only: a sentence whose subject is the team, the group,
     the board, management, or named people, and whose verb is agreed,
@@ -340,9 +342,19 @@ def _enclosing_section(lines: Sequence[str], start: int) -> str:
 
 def _topic_decisions(text: str, topic: str) -> List[DecisionCandidate]:
     parts = sentences(display_text(text))
-    chosen = [part for part in parts if _DECISION_VERB.search(part)]
     candidates = []
-    for sentence in chosen:
+    for sentence in parts:
+        if _NON_DECISION.match(sentence):
+            candidates.append(DecisionCandidate(sentence, STATUS_NOT_DECIDED, RULE_TOPIC, topic))
+            continue
+        match = _DECISION_VERB.search(sentence)
+        if not match:
+            continue
+        if _NEGATED.search(sentence[: match.start()]):
+            # "has not approved" is not an approval, and "has not rejected"
+            # is not a rejection. A "not" after the verb ("agreed not to")
+            # still states the decision.
+            continue
         status = STATUS_REJECTED if re.search(r"\brejected\b", sentence, re.IGNORECASE) and not re.search(
             r"\b(?:agreed|approved|decided)\b", sentence, re.IGNORECASE
         ) else STATUS_AGREED
