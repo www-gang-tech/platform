@@ -590,6 +590,36 @@ class DecisionExtractionTests(unittest.TestCase):
             [("The team rejected the side wrap and agreed to use the top foam.", "agreed", "Packaging Handoff")],
         )
 
+    def test_a_negated_topic_sentence_is_not_an_agreement(self):
+        agreed = (
+            "Packaging Handoff decisions\n"
+            ": The team approved the top foam. The team agreed not to use the side wrap.\n"
+        )
+        self.assertEqual(
+            self.decisions(agreed, formal=False),
+            [
+                ("The team approved the top foam.", "agreed", "Packaging Handoff"),
+                ("The team agreed not to use the side wrap.", "agreed", "Packaging Handoff"),
+            ],
+        )
+        rejected = "Packaging Handoff decisions\n: The team rejected the side wrap.\n"
+        self.assertEqual(
+            self.decisions(rejected, formal=False),
+            [("The team rejected the side wrap.", "rejected", "Packaging Handoff")],
+        )
+        for body in (
+            "Packaging Handoff decisions\n: The team has not approved the side wrap.\n",
+            "Packaging Handoff decisions\n: The team hasn't rejected the carton design.\n",
+            "Packaging Handoff decisions\n: No one approved the side wrap.\n",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.decisions(body, formal=False), [])
+        withheld = "Packaging Handoff decisions\n: No final packaging was approved.\n"
+        self.assertEqual(
+            self.decisions(withheld, formal=False),
+            [("No final packaging was approved.", "not decided", "Packaging Handoff")],
+        )
+
     def test_group_agreement_is_trusted_only_in_formal_notes(self):
         body = "The team approved having the factory apply the outer carton.\n"
         self.assertEqual(self.decisions(body, formal=True)[0][1], "approved")
