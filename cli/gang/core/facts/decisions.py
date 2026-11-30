@@ -13,11 +13,14 @@ decided. Four markers count:
 ``decision-topic``
     A meeting-summary topic named "… decisions" followed by its ``: …``
     paragraph, from which the sentences carrying a decision verb are kept.
+    "Nothing was approved" is recorded as a non-decision. "Nobody approved"
+    and "chose none" are not agreements.
 ``group-agreement``
     In formal notes only: a sentence whose subject is the team, the group,
     the board, management, or named people, and whose verb is agreed,
     decided, approved, rejected, aligned on, or chose. "No decision was made
-    to …" is recorded too, as an explicit *non*-decision.
+    to …" is recorded too, as an explicit *non*-decision, as is an empty
+    object ("approved nothing", "rejected nothing").
 
 What never counts: a question (the ``Decision`` headings in a forward agenda
 are questions still to be answered), "Decision required", anything in bulk
@@ -119,6 +122,30 @@ _NEGATED = re.compile(r"\b(?:not|never|no|didn['’]t|did\s+not|hasn['’]t|have
 _NON_DECISION = re.compile(
     r"^(?:no\s+(?:final\s+)?decision\s+(?:was|has\s+been)\s+(?:made|reached|taken)|"
     r"no\s+(?:final\s+)?[\w-]+(?:\s+[\w-]+){0,4}\s+(?:was|has\s+been)\s+approved)\b",
+    re.IGNORECASE,
+)
+#: "Nothing was approved" and "Neither option was approved" name no decision.
+#: "Nothing less than … was approved" still names what passed, so it stays.
+#: A bare "No … was approved" stays on ``_NON_DECISION``.
+_WITHHELD = re.compile(
+    r"^(?:nothing(?!\s+(?:less|more|but|except|other|else)\b)"
+    r"|none(?!\s+(?:other|but|except|else)\b)(?:\s+[\w'-]+){0,6}"
+    r"|neither(?:\s+[\w'-]+){0,6})\s+"
+    r"(?:was|has\s+been)\s+(?:approved|decided|agreed|chosen|selected|rejected|settled)\b",
+    re.IGNORECASE,
+)
+#: The verb's own object is empty. "nothing less than" and "none other than"
+#: still name what was chosen, so they stay decisions.
+_EMPTY_OBJECT = re.compile(
+    r"^(?:\s+(?:on|around|for))?\s+(?:absolutely\s+|exactly\s+)?"
+    r"(?:nothing|none)\b(?!\s+(?:less|more|but|except|other|else)\b)",
+    re.IGNORECASE,
+)
+#: "Nobody approved…" does not say that anyone decided. "Nothing less than"
+#: is a standard that was set, not an empty subject.
+_BARE_NEGATIVE = re.compile(
+    r"^(?:nobody|neither|nothing(?!\s+(?:less|more|but|except|other|else)\b)"
+    r"|none(?!\s+(?:other|but|except|else)\b))\b",
     re.IGNORECASE,
 )
 
@@ -340,9 +367,21 @@ def _enclosing_section(lines: Sequence[str], start: int) -> str:
 
 def _topic_decisions(text: str, topic: str) -> List[DecisionCandidate]:
     parts = sentences(display_text(text))
-    chosen = [part for part in parts if _DECISION_VERB.search(part)]
     candidates = []
-    for sentence in chosen:
+    for sentence in parts:
+        if _WITHHELD.match(sentence) and not _GROUP_AGREEMENT.search(sentence):
+            candidates.append(DecisionCandidate(sentence, STATUS_NOT_DECIDED, RULE_TOPIC, topic))
+            continue
+        match = _DECISION_VERB.search(sentence)
+        if not match:
+            continue
+        if _BARE_NEGATIVE.match(sentence) and not _GROUP_AGREEMENT.search(sentence):
+            # "Nobody approved the wrap" is not an approval. A later clause
+            # that does record one ("…and the team agreed") is kept below.
+            continue
+        if _empty_object(sentence, match.end()):
+            candidates.append(DecisionCandidate(sentence, STATUS_NOT_DECIDED, RULE_TOPIC, topic))
+            continue
         status = STATUS_REJECTED if re.search(r"\brejected\b", sentence, re.IGNORECASE) and not re.search(
             r"\b(?:agreed|approved|decided)\b", sentence, re.IGNORECASE
         ) else STATUS_AGREED
@@ -350,11 +389,16 @@ def _topic_decisions(text: str, topic: str) -> List[DecisionCandidate]:
     return candidates
 
 
+def _empty_object(sentence: str, verb_end: int) -> bool:
+    """True when the decision verb's object is "nothing" or "none"."""
+    return bool(_EMPTY_OBJECT.match(sentence[verb_end:]))
+
+
 def _group_agreement(sentence: str) -> Optional[DecisionCandidate]:
     text = display_text(sentence)
     if not text or text.endswith("?"):
         return None
-    if _NON_DECISION.match(text):
+    if _NON_DECISION.match(text) or (_WITHHELD.match(text) and not _GROUP_AGREEMENT.search(text)):
         return DecisionCandidate(text, STATUS_NOT_DECIDED, RULE_GROUP)
     match = _GROUP_AGREEMENT.match(text)
     if not match:
@@ -362,6 +406,10 @@ def _group_agreement(sentence: str) -> Optional[DecisionCandidate]:
     lead = text[: match.start("verb")]
     if _NEGATED.search(lead) or _PROCEDURAL.search(text):
         return None
+    if _empty_object(text, match.end("verb")):
+        # "The team approved nothing" did not approve the thing. "nothing
+        # less than" and "none other than" are handled in ``_EMPTY_OBJECT``.
+        return DecisionCandidate(text, STATUS_NOT_DECIDED, RULE_GROUP)
     if len(re.findall(r"\w+", text[match.end("verb") :])) < 3:
         # "Daniel and Frank agreed." records that people agreed, not what.
         return None

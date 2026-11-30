@@ -590,6 +590,62 @@ class DecisionExtractionTests(unittest.TestCase):
             [("The team rejected the side wrap and agreed to use the top foam.", "agreed", "Packaging Handoff")],
         )
 
+    def test_an_empty_approval_is_not_an_agreement(self):
+        kept = (
+            "Packaging Handoff decisions\n"
+            ": The team agreed not to use the side wrap. "
+            "The team approved nothing less than a full redesign. "
+            "Nothing less than a full redesign was approved.\n"
+        )
+        self.assertEqual(
+            self.decisions(kept, formal=False),
+            [
+                ("The team agreed not to use the side wrap.", "agreed", "Packaging Handoff"),
+                ("The team approved nothing less than a full redesign.", "agreed", "Packaging Handoff"),
+                ("Nothing less than a full redesign was approved.", "agreed", "Packaging Handoff"),
+            ],
+        )
+        withheld = (
+            "Packaging Handoff decisions\n"
+            ": Nothing was approved for the carton. None of the carton options was approved. "
+            "Neither option was approved for the carton.\n"
+        )
+        self.assertEqual(
+            self.decisions(withheld, formal=False),
+            [
+                ("Nothing was approved for the carton.", "not decided", "Packaging Handoff"),
+                ("None of the carton options was approved.", "not decided", "Packaging Handoff"),
+                ("Neither option was approved for the carton.", "not decided", "Packaging Handoff"),
+            ],
+        )
+        for body in (
+            "Packaging Handoff decisions\n: Nobody approved the side wrap.\n",
+            "Packaging Handoff decisions\n: Neither founder approved the side wrap.\n",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.decisions(body, formal=False), [])
+
+        self.assertEqual(
+            self.decisions("The team chose none of the print vendors for the run.\n"),
+            [("The team chose none of the print vendors for the run.", "not decided", "")],
+        )
+        self.assertEqual(
+            self.decisions("The team rejected nothing about the outer carton design.\n"),
+            [("The team rejected nothing about the outer carton design.", "not decided", "")],
+        )
+        self.assertEqual(
+            self.decisions("The team rejected the side wrap for the carton.\n")[0][1],
+            "rejected",
+        )
+        self.assertEqual(
+            self.decisions("The team approved nothing but the top foam for the carton.\n")[0][1],
+            "approved",
+        )
+        self.assertEqual(
+            self.decisions("The team selected none other than the top foam.\n")[0][1],
+            "decided",
+        )
+
     def test_group_agreement_is_trusted_only_in_formal_notes(self):
         body = "The team approved having the factory apply the outer carton.\n"
         self.assertEqual(self.decisions(body, formal=True)[0][1], "approved")
