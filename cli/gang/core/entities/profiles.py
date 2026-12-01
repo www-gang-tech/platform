@@ -70,7 +70,7 @@ from .store import EntityStore
 #: Bumped whenever the builder's output could change for unchanged evidence.
 #: Stored with every row, so a code change invalidates cached profiles exactly
 #: the way changed evidence does.
-PROFILE_BUILDER_VERSION = 2
+PROFILE_BUILDER_VERSION = 3
 
 PROFILE_PAYLOAD_VERSION = 1
 
@@ -673,11 +673,10 @@ def _identifier_statements(
     ]:
         if not value:
             continue
-        needle = value.casefold()
         document_ids = [
             document.document_id
             for document in evidence.documents
-            if needle in document.body.casefold()
+            if _identifier_attested(document.body, value, kind=kind)
         ][:MAX_CITATIONS_PER_STATEMENT]
         if not document_ids:
             continue
@@ -699,6 +698,55 @@ def _identifier_statements(
         if len(statements) >= MAX_IDENTIFIER_STATEMENTS:
             break
     return statements
+
+
+def _identifier_attested(body: str, value: str, *, kind: str) -> bool:
+    """Whether ``value`` stands on its own in ``body``.
+
+    A canonical address is not attested by a longer one that merely contains
+    it. ``pat@fixture.example`` is not ``notpat@fixture.example``, and
+    ``fixture.example`` is not ``notfixture.example`` or ``fixture.example.com``.
+    A dot that ends a sentence does not extend the name; a dot that starts
+    another label does. A company's own subdomain (``mail.fixture.example``)
+    still attests the domain.
+    """
+    text = (body or "").casefold()
+    needle = (value or "").casefold()
+    if not text or not needle:
+        return False
+    start = 0
+    while True:
+        index = text.find(needle, start)
+        if index < 0:
+            return False
+        if _identifier_boundary_before(text, index, kind) and _identifier_boundary_after(
+            text, index + len(needle)
+        ):
+            return True
+        start = index + 1
+
+
+def _identifier_boundary_before(text: str, index: int, kind: str) -> bool:
+    if index == 0:
+        return True
+    previous = text[index - 1]
+    if kind == "email":
+        # Local-part characters, so ``notpat@`` and ``a.pat@`` are different addresses.
+        return previous not in "abcdefghijklmnopqrstuvwxyz0123456789._%+-"
+    # ``mail.fixture.example`` is this domain. ``notfixture.example`` is not.
+    return not (previous.isalnum() or previous == "-")
+
+
+def _identifier_boundary_after(text: str, end: int) -> bool:
+    if end >= len(text):
+        return True
+    char = text[end]
+    if char.isalnum() or char in "-_":
+        return False
+    # ``.com`` continues the hostname. ``.`` at the end of a sentence does not.
+    if char == "." and end + 1 < len(text) and (text[end + 1].isalnum() or text[end + 1] == "-"):
+        return False
+    return True
 
 
 def _involvement_statements(
