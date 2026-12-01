@@ -241,6 +241,101 @@ class ProfileBuilderTests(ProfileTestCase):
 
         self.assertEqual([item for item in profile.statements if item.kind == "identifier"], [])
 
+    def test_a_longer_address_does_not_attest_a_shorter_identifier(self):
+        """``pat@fixture.example`` is not present in ``notpat@fixture.example``."""
+        self.seed()
+        service = self.entities()
+        pat = service.create("person", "Pat Cole", emails=["pat@fixture.example"])
+        vendor = service.create("company", "North Fixture", domains=["fixture.example"])
+        email_lookalike_id = "01a0be00-0000-7000-a000-00000000b005"
+        domain_lookalike_id = "01a0be00-0000-7000-a000-00000000b006"
+        real_id = "01a0be00-0000-7000-a000-00000000b007"
+        subdomain_id = "01a0be00-0000-7000-a000-00000000b008"
+        write_markdown(
+            self.home / "vault/documents/lookalike-email.md",
+            {
+                "id": email_lookalike_id,
+                "type": "knowledge",
+                "source_type": "drive-file",
+                "title": "Lookalike mailbox",
+                "visibility": "private",
+                "status": "active",
+                "content_trust": "untrusted",
+                "source_id": "drive-file_lookalike_email",
+                "created": "2026-04-02",
+                "updated": "2026-04-02",
+            },
+            "Pat Cole asked notpat@fixture.example to send the drawing.\n",
+        )
+        write_markdown(
+            self.home / "vault/documents/lookalike-domain.md",
+            {
+                "id": domain_lookalike_id,
+                "type": "knowledge",
+                "source_type": "drive-file",
+                "title": "Lookalike host",
+                "visibility": "private",
+                "status": "active",
+                "content_trust": "untrusted",
+                "source_id": "drive-file_lookalike_domain",
+                "created": "2026-04-02",
+                "updated": "2026-04-02",
+            },
+            "North Fixture compared notfixture.example with the host fixture.example.com.\n",
+        )
+        write_markdown(
+            self.home / "vault/documents/real-address.md",
+            {
+                "id": real_id,
+                "type": "knowledge",
+                "source_type": "drive-file",
+                "title": "Vendor contact",
+                "visibility": "private",
+                "status": "active",
+                "content_trust": "untrusted",
+                "source_id": "drive-file_real_address",
+                "created": "2026-04-03",
+                "updated": "2026-04-03",
+            },
+            "Pat Cole can be reached at pat@fixture.example. "
+            "North Fixture publishes drawings at fixture.example.\n",
+        )
+        write_markdown(
+            self.home / "vault/documents/subdomain.md",
+            {
+                "id": subdomain_id,
+                "type": "knowledge",
+                "source_type": "drive-file",
+                "title": "Vendor files host",
+                "visibility": "private",
+                "status": "active",
+                "content_trust": "untrusted",
+                "source_id": "drive-file_subdomain",
+                "created": "2026-04-04",
+                "updated": "2026-04-04",
+            },
+            "North Fixture hosts files at mail.fixture.example.\n",
+        )
+        service.add_mention(email_lookalike_id, pat.id, excerpt="Pat Cole")
+        service.add_mention(real_id, pat.id, excerpt="Pat Cole")
+        service.add_mention(domain_lookalike_id, vendor.id, excerpt="North Fixture")
+        service.add_mention(real_id, vendor.id, excerpt="North Fixture")
+        service.add_mention(subdomain_id, vendor.id, excerpt="North Fixture")
+        self.build_index()
+
+        pat_profile = self.profiles().profile(pat.id)
+        pat_identifiers = [item for item in pat_profile.statements if item.kind == "identifier"]
+        self.assertEqual(len(pat_identifiers), 1)
+        self.assertEqual(pat_identifiers[0].document_ids, [real_id])
+        self.assertIn("pat@fixture.example", pat_identifiers[0].text)
+
+        vendor_profile = self.profiles().profile(vendor.id)
+        vendor_identifiers = [item for item in vendor_profile.statements if item.kind == "identifier"]
+        self.assertEqual(len(vendor_identifiers), 1)
+        self.assertEqual(set(vendor_identifiers[0].document_ids), {real_id, subdomain_id})
+        self.assertNotIn(domain_lookalike_id, vendor_identifiers[0].document_ids)
+        self.assertIn("fixture.example", vendor_identifiers[0].text)
+
     def test_a_recorded_relationship_becomes_a_cited_statement(self):
         seeded = self.seed()
         service = self.entities()
