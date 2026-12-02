@@ -34,6 +34,7 @@ from .model import (
     EntityRecord,
     clean_excerpt,
     email_domain,
+    name_mention_pattern,
     normalize_email,
     normalize_name,
     string_list,
@@ -258,8 +259,8 @@ def _participant_emails(document: EntityDocument) -> List[Tuple[str, str]]:
 def _whole_word_excerpt(body: str, label: str) -> Optional[str]:
     if len(label) < MIN_LABEL_LENGTH:
         return None
-    pattern = re.compile(rf"(?<!\w){re.escape(label)}(?!\w)", re.IGNORECASE)
-    match = pattern.search(body)
+    # A hyphen on either side makes a different name: "GANG-Tech" is not GANG.
+    match = name_mention_pattern(label).search(body)
     if not match:
         return None
     start = max(0, match.start() - 80)

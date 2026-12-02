@@ -209,6 +209,54 @@ class CanonicalNameAndAliasTests(BackfillTestCase):
         # An alias hit must never be auto-linked, no matter how unique it looks.
         self.assertNotIn("entity_refs", read_frontmatter(alias_path))
 
+    def test_a_hyphenated_name_does_not_link_the_shorter_company(self):
+        hyphen_path = self.home / "vault/inbox/hyphen.md"
+        plain_path = self.home / "vault/inbox/plain.md"
+        write_markdown(
+            hyphen_path,
+            {
+                "id": "hyphen-doc",
+                "type": "knowledge",
+                "source_type": "file",
+                "title": "Prototype",
+                "visibility": "private",
+                "status": "active",
+                "content_trust": "untrusted",
+                "source_id": "file_hyphen",
+            },
+            "GANG-Tech shipped the prototype. The pre-GANG notes stay in the archive.\n",
+        )
+        write_markdown(
+            plain_path,
+            {
+                "id": "plain-doc",
+                "type": "knowledge",
+                "source_type": "file",
+                "title": "Packaging",
+                "visibility": "private",
+                "status": "active",
+                "content_trust": "untrusted",
+                "source_id": "file_plain",
+            },
+            "GANG will handle the submission. GANG's samples ship next week.\n",
+        )
+
+        service = self.service()
+        gang = service.create("company", "GANG")
+        gang_tech = service.create("company", "GANG-Tech")
+        reports = service.backfill(apply=True)
+
+        self.assertEqual(reports[gang.id]["new_mentions"], 1)
+        self.assertEqual(reports[gang_tech.id]["new_mentions"], 1)
+        self.assertEqual(
+            [item["entity_id"] for item in read_frontmatter(hyphen_path)["entity_refs"]],
+            [gang_tech.id],
+        )
+        self.assertEqual(
+            [item["entity_id"] for item in read_frontmatter(plain_path)["entity_refs"]],
+            [gang.id],
+        )
+
 
 class CompanyDomainTests(BackfillTestCase):
     def test_company_links_on_verified_email_domain_and_exact_name(self):

@@ -512,6 +512,49 @@ class ProposalTests(EntityTestCase):
 
         self.assertEqual(proposal["proposed_mentions"], [])
 
+    def test_a_hyphenated_name_is_not_the_shorter_name(self):
+        service = self.service()
+        gang = service.create("company", "GANG")
+        gang_tech = service.create("company", "GANG-Tech")
+        hyphen_id = "01a0bbf1-7f14-7b41-a4e3-f4dbd6a37a93"
+        plain_id = "01a0bbf1-7f14-7b41-a4e3-f4dbd6a37a94"
+        write_markdown(
+            self.home / "vault/documents/gang-tech.md",
+            {
+                "id": hyphen_id,
+                "type": "knowledge",
+                "title": "Prototype notes",
+                "visibility": "private",
+                "status": "active",
+                "source_id": "file_gang_tech",
+            },
+            "GANG-Tech shipped the prototype. The pre-GANG notes stay in the archive.\n",
+        )
+        write_markdown(
+            self.home / "vault/documents/gang-own.md",
+            {
+                "id": plain_id,
+                "type": "knowledge",
+                "title": "Packaging notes",
+                "visibility": "private",
+                "status": "active",
+                "source_id": "file_gang_own",
+            },
+            "The GANG project tracks packaging. GANG's samples ship next week.\n",
+        )
+
+        hyphen = service.propose(hyphen_id)
+        plain = service.propose(plain_id)
+
+        self.assertEqual(
+            {item["existing_entity_id"] for item in hyphen["proposed_mentions"]},
+            {gang_tech.id},
+        )
+        self.assertEqual(
+            {item["existing_entity_id"] for item in plain["proposed_mentions"]},
+            {gang.id},
+        )
+
     def test_body_scan_leaves_ambiguous_names_unresolved(self):
         service = self.service()
         frank, _, _ = self.seed_entities(service)

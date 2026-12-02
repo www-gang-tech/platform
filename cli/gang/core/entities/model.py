@@ -292,6 +292,19 @@ def normalize_name(value: Any) -> str:
     return text.casefold()
 
 
+def name_mention_pattern(label: str) -> re.Pattern:
+    """Case-insensitive match of ``label`` standing as its own name.
+
+    A hyphen on either side makes a different name: ``GANG-Tech`` is not
+    ``GANG``, and neither is ``pre-GANG``. A possessive (``GANG's``) still
+    counts, and so does the same name at the end of a sentence.
+    """
+    return re.compile(
+        rf"(?<![\w'’-]){re.escape(label)}(?![\w-])",
+        re.IGNORECASE,
+    )
+
+
 def normalize_email(value: Any) -> str:
     text = unicodedata.normalize("NFKC", string_value(value)).strip().casefold()
     text = text.lstrip("<").rstrip(">")

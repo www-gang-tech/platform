@@ -27,6 +27,7 @@ from .model import (
     EntityError,
     EntityValidationError,
     clean_excerpt,
+    name_mention_pattern,
     now_iso,
     string_value,
     validate_entity_type,
@@ -95,8 +96,9 @@ class DeterministicEntityProposer:
     Two deterministic passes, no AI and no invention:
 
     1. Epic 05 enrichment strings (``people``/``companies``/``projects``).
-    2. Exact whole-word occurrences, in the document body, of names and aliases
-       that *already* belong to a canonical entity.
+    2. Exact occurrences, in the document body, of names and aliases that
+       *already* belong to a canonical entity. The name has to stand on its
+       own: ``GANG-Tech`` is not ``GANG``.
 
     The second pass can only ever match an entity that someone already created,
     so it never proposes a new identity. Strings that do not resolve exactly are
@@ -179,8 +181,7 @@ class DeterministicEntityProposer:
             for label in [record.name, *record.aliases]:
                 if len(label) < self.MIN_BODY_MATCH_LENGTH:
                     continue
-                pattern = re.compile(rf"(?<!\w){re.escape(label)}(?!\w)", re.IGNORECASE)
-                match = pattern.search(body)
+                match = name_mention_pattern(label).search(body)
                 if match:
                     found.append((record.type, match.group(0)))
         return found
