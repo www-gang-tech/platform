@@ -70,7 +70,7 @@ from .store import EntityStore
 #: Bumped whenever the builder's output could change for unchanged evidence.
 #: Stored with every row, so a code change invalidates cached profiles exactly
 #: the way changed evidence does.
-PROFILE_BUILDER_VERSION = 2
+PROFILE_BUILDER_VERSION = 3
 
 PROFILE_PAYLOAD_VERSION = 1
 
