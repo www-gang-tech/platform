@@ -517,6 +517,49 @@ class SourceClassTests(unittest.TestCase):
         found = self.classify(title="Your summary of Packaging Handoff", senders=["Sana <noreply@sana.example>"])
         self.assertEqual(found.name, source_classes.MEETING_NOTES)
 
+    def test_product_mail_and_order_summaries_are_not_meeting_notes(self):
+        # These titles reuse a meeting word. From an automated sender they
+        # stay bulk, so they supply neither identity facts nor decisions.
+        for title in (
+            "Release notes",
+            "GANG-1 patch notes",
+            "Standup in 15 minutes",
+            "Summary of your order",
+            "Summary of your receipt",
+        ):
+            found = self.classify(title=title, senders=["Shop <newsletters@shop.example>"])
+            with self.subTest(title=title):
+                self.assertEqual(found.name, source_classes.BULK)
+                self.assertFalse(found.identity_evidence)
+                self.assertFalse(found.decision_evidence)
+
+        # A person forwarding the same mail is writing correspondence.
+        forwarded = self.classify(
+            title="Release notes",
+            senders=["Daniel <daniel@gang.example>"],
+            known_domains=["gang.example"],
+        )
+        self.assertEqual(forwarded.name, source_classes.EMAIL)
+
+        # A duration beside real minutes does not cancel the minutes.
+        mixed = self.classify(
+            title="Board minutes — 15 minutes",
+            senders=["Sana <noreply@sana.example>"],
+        )
+        self.assertEqual(mixed.name, source_classes.MEETING_NOTES)
+
+        for title in (
+            "Your summary of Packaging Handoff",
+            "Board notes",
+            "Meeting 18 Notes",
+            "Executive board meeting notes",
+            "Weekly operating minutes",
+            "Recap and next steps",
+        ):
+            found = self.classify(title=title, senders=["Sana <noreply@sana.example>"])
+            with self.subTest(title=title):
+                self.assertEqual(found.name, source_classes.MEETING_NOTES)
+
     def test_mail_from_a_known_entity_is_correspondence_despite_boilerplate(self):
         found = self.classify(
             title="Fwd: newsletter",

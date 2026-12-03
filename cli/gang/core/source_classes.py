@@ -19,7 +19,8 @@ The classes, most authoritative first:
     uploaded note, a meeting transcript someone chose to ingest.
 ``meeting-notes``
     Formal notes, minutes, recaps, and meeting summaries, including ones that
-    arrive by email.
+    arrive by email. Product mail that only says "release notes", a duration
+    such as "15 minutes", or an order summary is not a meeting record.
 ``agenda``
     A forward-looking working document. Its "Decision" headings are questions
     still to be answered, so it never supplies a decision record.
@@ -109,6 +110,17 @@ _TEMPLATE_TITLE = re.compile(r"\b(?:template|sample|specimen|example)s?\b", re.I
 _MEETING_TITLE = re.compile(
     r"\b(?:meeting\s+(?:\w+\s+){0,2}notes|notes|minutes|recap|summary\s+of|"
     r"executive\s+board|board\s+meeting|transcript|debrief)\b",
+    re.IGNORECASE,
+)
+
+#: The same words show up in mail that is not a meeting. Stripped before
+#: ``_MEETING_TITLE`` is applied, so "Release notes" and "Summary of your
+#: order" are not minutes, while "Board minutes — 15 minutes" still is.
+_NOT_MEETING_TITLE = re.compile(
+    r"\b(?:release|patch)\s+notes\b"
+    r"|\b\d+\s+minutes\b"
+    r"|\bsummary\s+of\s+(?:your\s+)?(?:order|orders|purchase|purchases|receipt|"
+    r"shipment|invoice|account|subscription)\b",
     re.IGNORECASE,
 )
 
@@ -217,7 +229,7 @@ def classify_source(
     # says what it is, so it is read before the sender is.
     if _AGENDA_TITLE.search(title):
         return SourceClass(AGENDA, "title marks a working agenda or draft")
-    if _MEETING_TITLE.search(title) and not _NOTIFICATION_TITLE.search(title):
+    if _is_meeting_title(title) and not _NOTIFICATION_TITLE.search(title):
         return SourceClass(MEETING_NOTES, "title marks formal notes, minutes, or a meeting summary")
     if _NOTIFICATION_TITLE.search(title):
         return SourceClass(BULK, "title marks an automated notification, invitation, or receipt")
@@ -286,6 +298,16 @@ def _sender_addresses(senders: Sequence[str]) -> List[str]:
             if address not in addresses:
                 addresses.append(address)
     return addresses
+
+
+def _is_meeting_title(title: str) -> bool:
+    """Whether ``title`` names minutes or a meeting summary.
+
+    Product mail, a duration, and an order summary reuse "notes", "minutes",
+    and "summary of". Those phrases are removed first, and whatever meeting
+    wording is left still counts.
+    """
+    return _MEETING_TITLE.search(_NOT_MEETING_TITLE.sub(" ", title or "")) is not None
 
 
 def _automated(address: str) -> bool:
