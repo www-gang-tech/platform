@@ -202,7 +202,10 @@ def classify_source(
             if _TEMPLATE_TITLE.search(title):
                 return SourceClass(COMPANY_DOCUMENT, "title marks a template or sample, not an executed record")
             content = _content_without_title(body, title)
-            if content and not _CORPORATE_TITLE.search(content[:CORROBORATION_WINDOW]):
+            # A missing body leaves the title rule as it was. A body that was
+            # supplied has to name the instrument itself; a heading that only
+            # repeats the filename does not.
+            if str(body or "").strip() and not _CORPORATE_TITLE.search(content[:CORROBORATION_WINDOW]):
                 return SourceClass(
                     COMPANY_DOCUMENT, "title names a legal instrument the document's own text does not"
                 )
@@ -267,15 +270,28 @@ def senders_from_body(body: str, *, limit: int = 12) -> List[str]:
 
 
 def _content_without_title(body: str, title: str) -> str:
-    """The document's own words: its text minus headings that only echo the title.
+    """The document's own words, minus lines that only repeat the title.
 
-    Empty when the caller supplied no body, in which case the title rule
-    stands on its own as it always has.
+    A heading or a line that is nothing but the filename is the label, not
+    the instrument naming itself. The same phrase inside a sentence is the
+    document's own text and stays: removing every occurrence would erase
+    "This Operating Agreement …" and demote the record that sentence names.
     """
     text = str(body or "")
-    if title:
-        text = re.sub(re.escape(title), " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"(?m)^\s*#{1,6}\s*(?:extracted\s+text|page\s+\d+)?\s*$", " ", text, flags=re.IGNORECASE)
+    if title and title.strip():
+        escaped = re.escape(title.strip())
+        text = re.sub(
+            rf"(?m)^\s*(?:#{{1,6}}\s*)?{escaped}\s*$",
+            " ",
+            text,
+            flags=re.IGNORECASE,
+        )
+    text = re.sub(
+        r"(?m)^\s*#{1,6}\s*(?:extracted\s+text|page\s+\d+)?\s*$",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
     return text.strip()
 
 

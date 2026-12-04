@@ -426,6 +426,34 @@ class SourceClassificationTests(unittest.TestCase):
         self.assertEqual(found.name, source_classes.COMPANY_DOCUMENT)
         template = self.classify("By Laws - Template from Eliro Inc.docx", "BYLAWS OF [COMPANY NAME]")
         self.assertEqual(template.name, source_classes.COMPANY_DOCUMENT)
+        echo = self.classify(
+            "Operating Agreement",
+            "# Operating Agreement\n\n## Extracted Text\n\nThe parties will meet next week about shipping.",
+        )
+        self.assertEqual(echo.name, source_classes.COMPANY_DOCUMENT)
+
+    def test_the_instrument_named_in_a_sentence_stays_a_corporate_record(self):
+        """The title phrase inside the preamble is the document naming itself.
+
+        Removing every copy of the title used to erase that sentence, so an
+        operating agreement and a set of bylaws were filed as ordinary
+        company documents.
+        """
+        agreement = self.classify(
+            "Operating Agreement",
+            "This Operating Agreement is made by the members of the company and governs their rights.",
+        )
+        self.assertEqual(agreement.name, source_classes.CORPORATE_RECORD)
+        headed = self.classify(
+            "Operating Agreement",
+            "# Operating Agreement\n\nThis Operating Agreement governs the members and their contributions.",
+        )
+        self.assertEqual(headed.name, source_classes.CORPORATE_RECORD)
+        bylaws = self.classify(
+            "Bylaws of GANG Holdings",
+            "BYLAWS OF GANG HOLDINGS, INC.\n\nArticle I. The name of the corporation is GANG Holdings, Inc.",
+        )
+        self.assertEqual(bylaws.name, source_classes.CORPORATE_RECORD)
 
     def test_emails_about_legal_records_stay_email(self):
         found = source_classes.classify_source(title="Re: 83(b) election", source_type="gmail-thread")
