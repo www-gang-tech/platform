@@ -363,6 +363,10 @@ class RelationExtractionTests(unittest.TestCase):
                 (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
                 (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
             ],
+            "Daniel Hirunrusme is the CEO of GANG.": [(PERSON_DANIEL, "works_for", COMPANY_GANG)],
+            "Daniel Hirunrusme has been the CEO of GANG.": [(PERSON_DANIEL, "works_for", COMPANY_GANG)],
+            "Daniel Hirunrusme remains a co-founder of GANG.": [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)],
+            "Daniel Hirunrusme became the CEO of GANG.": [(PERSON_DANIEL, "works_for", COMPANY_GANG)],
         }
         for body, expected in cases.items():
             with self.subTest(body=body):
@@ -390,6 +394,11 @@ class RelationExtractionTests(unittest.TestCase):
         bodies = [
             "Daniel Hirunrusme is not a co-founder of GANG.",
             "Daniel Hirunrusme is a former co-founder of GANG.",
+            "Daniel Hirunrusme was the CEO of GANG.",
+            "Daniel Hirunrusme served as Chief Executive Officer of GANG.",
+            "Daniel Hirunrusme acted as general manager of GANG.",
+            "Daniel Hirunrusme was a co-founder of GANG.",
+            "Daniel Hirunrusme and Frank Godchaux were the co-founders of GANG.",
             "Daniel Hirunrusme is a potential advisor to GANG.",
             "Daniel Hirunrusme said Dana is a co-founder of GANG.",
             "Is Daniel Hirunrusme a co-founder of GANG?",
