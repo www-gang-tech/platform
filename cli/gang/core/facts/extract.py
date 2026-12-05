@@ -85,9 +85,14 @@ _BLOCKING_QUALIFIER = re.compile(
 )
 
 _COPULA = (
-    r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
+    r"(?P<copula>is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
 )
+
+#: A past copula is a role that has ended. The stored sentence is present
+#: tense ("is the CEO"), so "was the CEO" and "served as CEO" must not become
+#: a current role. "is", "remains", "has been", and "became" still do.
+_PAST_COPULA = re.compile(r"^(?:was|were|served\s+as|acted\s+as)$", re.IGNORECASE)
 
 _DETERMINER = r"(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?"
 
@@ -339,6 +344,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     )
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
+            continue
+        if _PAST_COPULA.fullmatch(re.sub(r"\s+", " ", match.group("copula") or "").strip()):
             continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
