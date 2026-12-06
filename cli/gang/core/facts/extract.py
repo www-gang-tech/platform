@@ -84,6 +84,18 @@ _BLOCKING_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: The same kind of qualifier, but only when it sits on the role itself.
+#: Founder lists and organization prefixes match at the noun, so
+#: "former co-founders of GANG, …" never enters the modifier slot the copular
+#: and appositive patterns already check. Bare modals are not in this list:
+#: "May" in "ask May the founders of GANG" is a name, not a possibility.
+_QUALIFIED_ROLE = re.compile(
+    r"(?<![\w])(?:not|never|no\s+longer|former(?:ly)?|ex|previous(?:ly)?|"
+    r"potential|prospective|possible|proposed|future|would-be|interim|acting|candidate)"
+    r"(?:\s+|-)(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?$",
+    re.IGNORECASE,
+)
+
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
@@ -362,6 +374,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        if _qualified_immediately_before(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -375,6 +389,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        if _qualified_immediately_before(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -487,6 +503,11 @@ def _parse_title_line(line: str, index: EntityIndex) -> Optional[Tuple[Mention, 
     if not role_text or not role_pattern.match(role_text):
         return None
     return organization, role_text
+
+
+def _qualified_immediately_before(tokenized: str, start: int) -> bool:
+    """Whether a denial or a former role is attached to the noun at ``start``."""
+    return bool(_QUALIFIED_ROLE.search(tokenized[:start]))
 
 
 def _predicate_for(role_text: str, prep: str) -> Tuple[Optional[str], str]:

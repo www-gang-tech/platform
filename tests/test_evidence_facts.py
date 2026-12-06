@@ -363,6 +363,13 @@ class RelationExtractionTests(unittest.TestCase):
                 (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
                 (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
             ],
+            # A modal or a name earlier in the sentence is not a qualifier on the role.
+            "Daniel may email the founders of GANG, Frank Godchaux, tomorrow morning.": [
+                (PERSON_FRANK, "founder_of", COMPANY_GANG),
+            ],
+            "Please ask May the founders of GANG, Frank Godchaux, to reply.": [
+                (PERSON_FRANK, "founder_of", COMPANY_GANG),
+            ],
         }
         for body, expected in cases.items():
             with self.subTest(body=body):
@@ -395,6 +402,13 @@ class RelationExtractionTests(unittest.TestCase):
             "Is Daniel Hirunrusme a co-founder of GANG?",
             "Daniel Hirunrusme is a co-founder of GANG-Tech.",
             "Daniel Hirunrusme, co-founder of Gang Tech, LLC, signed.",
+            "The former co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, left.",
+            "Not the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux.",
+            "The ex-founders of GANG, Daniel Hirunrusme and Frank Godchaux, sold their shares.",
+            "The potential founders of GANG, Daniel Hirunrusme, met the factory.",
+            "These are not GANG co-founders Daniel Hirunrusme and Frank Godchaux.",
+            "The former GANG CEO Daniel Hirunrusme signed the letter.",
+            "No longer the founders of GANG, Daniel Hirunrusme and Frank Godchaux.",
         ]
         for body in bodies:
             with self.subTest(body=body):
