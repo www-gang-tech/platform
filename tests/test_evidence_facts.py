@@ -373,6 +373,29 @@ class RelationExtractionTests(unittest.TestCase):
         self.assertEqual(claim.predicate, "works_for")
         self.assertEqual(claim.role, "Chief Executive Officer")
 
+    def test_a_role_is_kept_when_the_organization_name_ends(self):
+        cases = {
+            "Daniel Hirunrusme is a co-founder of GANG today.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme serves as Chief Executive Officer of GANG effective Monday.": [
+                (PERSON_DANIEL, "works_for", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is a co-founder of GANG, and the letter is filed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is the CEO of GANG (the company).": [
+                (PERSON_DANIEL, "works_for", COMPANY_GANG)
+            ],
+            "GANG's founders, Daniel Hirunrusme and Frank Godchaux, met the factory.": [
+                (PERSON_DANIEL, "founder_of", COMPANY_GANG),
+                (PERSON_FRANK, "founder_of", COMPANY_GANG),
+            ],
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+
     def test_participation_never_produces_a_role(self):
         bodies = [
             "Attendees: Daniel Hirunrusme, Frank Godchaux, Dana Reyes",
@@ -395,6 +418,12 @@ class RelationExtractionTests(unittest.TestCase):
             "Is Daniel Hirunrusme a co-founder of GANG?",
             "Daniel Hirunrusme is a co-founder of GANG-Tech.",
             "Daniel Hirunrusme, co-founder of Gang Tech, LLC, signed.",
+            "Daniel Hirunrusme is a co-founder of GANG's competitor.",
+            "Daniel Hirunrusme is a co-founder of GANG’s rival studio.",
+            "Daniel Hirunrusme is the CEO of GANG Holdings.",
+            "Daniel Hirunrusme is the CEO of GANG Tech.",
+            "Daniel Hirunrusme is the CEO of GANG, Inc.",
+            "Daniel Hirunrusme is a co-founder of the GANG factory.",
         ]
         for body in bodies:
             with self.subTest(body=body):
