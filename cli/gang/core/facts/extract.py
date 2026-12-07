@@ -340,6 +340,10 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        # "of GANG" names GANG. "of GANG's competitor", "of GANG Holdings",
+        # "of GANG, Inc.", and "of the GANG factory" name something else.
+        if _name_continues(tokenized, match.end()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -516,6 +520,41 @@ def _predicate_for(role_text: str, prep: str) -> Tuple[Optional[str], str]:
     if family == "manufacturer":
         return (MANUFACTURER_FOR, "") if prep in ("for", "to", "of") else (None, "")
     return None, ""
+
+
+# A comma plus one of these is still the organization's name ("GANG, Inc.").
+_LEGAL_SUFFIX = re.compile(
+    r"\s*,\s*(?:inc|l\.?l\.?c|ltd|corp|co|lp|l\.?l\.?p|plc|gmbh)\b\.?",
+    re.IGNORECASE,
+)
+# What may follow the name once the noun phrase has ended. Anything else —
+# a possessive, a capitalized continuation, a common noun — is a longer phrase.
+_NAME_ENDS = re.compile(
+    r"^(?:$|\s*[.,;:!?()\[\]\"“”'—–]"
+    r"|\s+(?:and|or|but|in|on|at|for|with|from|by|to|as|after|before|during|"
+    r"until|since|while|without|within|into|onto|per|via|about|including|plus|"
+    r"across|under|over|throughout|today|yesterday|now|currently|still|also|"
+    r"then|later|officially|effective(?:ly)?|immediately|starting|already|soon|"
+    r"thereafter)\b)"
+)
+
+
+def _name_continues(tokenized: str, end: int) -> bool:
+    """Whether an entity token is only the start of the noun phrase.
+
+    The hyphen case (``GANG-Tech``) never reaches here: the matcher refuses
+    it. A space does not, so ``of GANG Holdings`` and ``of GANG's competitor``
+    would otherwise record a role at GANG. A period, a comma, or a function
+    word ends the name; ``GANG, Inc.`` does not.
+    """
+    rest = tokenized[end:]
+    if re.match(r"['’]s\b", rest):
+        return True
+    if _LEGAL_SUFFIX.match(rest):
+        return True
+    if re.match(r"\s+[A-Z]", rest):
+        return True
+    return _NAME_ENDS.match(rest) is None
 
 
 def _role_family(role_text: str) -> Optional[str]:
