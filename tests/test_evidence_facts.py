@@ -400,6 +400,52 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_reported_or_conditional_clause_is_not_a_statement(self):
+        # "said Dana" in the test above never resolved: Dana Reyes has no
+        # "Dana" alias, so the sentence produced nothing for a different reason.
+        bodies = [
+            "Frank Godchaux said Daniel Hirunrusme is a co-founder of GANG.",
+            "The note says that Daniel Hirunrusme is the Chief Executive Officer of GANG.",
+            "Frank Godchaux told the board that Daniel Hirunrusme is a co-founder of GANG.",
+            "According to Frank Godchaux, Daniel Hirunrusme is a co-founder of GANG.",
+            "Frank Godchaux wrote that Daniel Hirunrusme is a partner at GANG.",
+            "If Daniel Hirunrusme is a co-founder of GANG, send the letter.",
+            "Whether Daniel Hirunrusme is a co-founder of GANG is unknown.",
+            "Unless Daniel Hirunrusme is a co-founder of GANG, do not file the letter.",
+            "It is not true that Daniel Hirunrusme is a co-founder of GANG.",
+            "It is false that Daniel Hirunrusme is the CEO of GANG.",
+            "Frank Godchaux said Daniel Hirunrusme is responsible for the retail packaging budget.",
+            "If Daniel Hirunrusme is responsible for the retail packaging budget, tell him today.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+    def test_an_outright_role_beside_reported_speech_is_kept(self):
+        cases = {
+            "Frank Godchaux said the letter is filed, and Daniel Hirunrusme is a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Because Daniel Hirunrusme is a co-founder of GANG, he signed the letter.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme, co-founder of GANG, said the letter is filed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "If Daniel Hirunrusme, co-founder of GANG, signs the letter, file it.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is responsible for the retail packaging budget.": [
+                (PERSON_DANIEL, "responsible_for", "")
+            ],
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+                if expected[0][1] == "responsible_for":
+                    (claim,) = self.claims(body)
+                    self.assertEqual(claim.object_value, "the retail packaging budget")
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")

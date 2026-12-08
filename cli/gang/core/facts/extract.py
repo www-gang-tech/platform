@@ -12,7 +12,9 @@ Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
 the grammatical slot the pattern names, with nothing but the pattern between
-it and the role.
+it and the role. A clause the document only reports ("Frank said Daniel is a
+co-founder"), poses as a condition ("if Daniel is a co-founder"), or denies
+("it is not true that") is not the document's own statement.
 
 How it works: known entity names, aliases, and addresses in a sentence are
 replaced by placeholder tokens, and a small set of patterns runs over the
@@ -81,6 +83,39 @@ _BLOCKING_QUALIFIER = re.compile(
     r"\b(?:not|never|no\s+longer|former(?:ly)?|ex|previous(?:ly)?|potential|prospective|"
     r"possible|proposed|future|would|could|might|may|should|wants?\s+to|hopes?\s+to|"
     r"plans?\s+to|to\s+be|if|interim|acting|candidate)\b",
+    re.IGNORECASE,
+)
+
+#: A word in the clause being tested, including an entity placeholder.
+_CLAUSE_WORD = r"(?:[A-Za-z][\w'’-]*|⟦\d+⟧)"
+
+#: Speech and belief verbs whose complement is the clause itself.
+_BARE_SPEECH = (
+    r"said|says|saying|claimed|claims|claiming|believes|believed|thinks|thought|"
+    r"alleges|alleged|alleging|denies|denied|insists|insisted"
+)
+#: Verbs that take a listener before the clause: "told the board that Daniel".
+_TRANSITIVE_SPEECH = r"told|tells|telling|asked|asks|asking|informed|informs|warned|warns"
+#: Verbs that only count when "that" introduces the clause. Bare "heard" and
+#: "wrote" are perception and authorship, not a report of the role.
+_THAT_SPEECH = r"wrote|writes|writing|reported|reports|heard|suggested|suggests"
+
+_REPORTED_PREFIX = re.compile(
+    rf"(?:"
+    rf"\b(?:{_BARE_SPEECH})(?:\s+to\s+{_CLAUSE_WORD})?(?:\s+that)?"
+    rf"|\b(?:{_TRANSITIVE_SPEECH})(?:\s+{_CLAUSE_WORD}){{1,3}}?(?:\s+that)?"
+    rf"|\b(?:{_THAT_SPEECH})(?:\s+{_CLAUSE_WORD}){{0,3}}?\s+that"
+    rf"|according\s+to(?:\s+{_CLAUSE_WORD}){{1,4}}?"
+    rf")(?:\s+(?:the|a|an))?\s*[:,]?\s*$",
+    re.IGNORECASE,
+)
+_CONDITIONAL_PREFIX = re.compile(
+    rf"\b(?:whether|unless|if)(?:\s+or\s+not)?(?:\s+(?:the|a|an))?\s*[:,]?\s*$",
+    re.IGNORECASE,
+)
+_DENIED_PREFIX = re.compile(
+    r"\b(?:not\s+(?:true|the\s+case|so)|(?:it\s+is\s+)?(?:false|untrue))\s+that"
+    r"(?:\s+(?:the|a|an))?\s*[:,]?\s*$",
     re.IGNORECASE,
 )
 
@@ -340,6 +375,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        if _not_outright(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -390,6 +427,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in responsible.finditer(tokenized):
+        if _not_outright(tokenized, match.start()):
+            continue
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):
@@ -487,6 +526,24 @@ def _parse_title_line(line: str, index: EntityIndex) -> Optional[Tuple[Mention, 
     if not role_text or not role_pattern.match(role_text):
         return None
     return organization, role_text
+
+
+def _not_outright(tokenized: str, start: int) -> bool:
+    """Whether the words in front of a copular clause keep it from being one.
+
+    Used for "is a co-founder" and "is responsible for", where the role is
+    the clause. An appositive still states the role when it only sits inside
+    a condition ("if Daniel, co-founder of GANG, signs"). The check is the
+    ending of the prefix, so an earlier "said" does not cover a later
+    outright clause ("Frank said the letter is filed, and Daniel is a
+    co-founder").
+    """
+    prefix = tokenized[:start]
+    return bool(
+        _REPORTED_PREFIX.search(prefix)
+        or _DENIED_PREFIX.search(prefix)
+        or _CONDITIONAL_PREFIX.search(prefix)
+    )
 
 
 def _predicate_for(role_text: str, prep: str) -> Tuple[Optional[str], str]:
