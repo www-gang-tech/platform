@@ -8,6 +8,15 @@ Only statements the document makes outright produce a claim:
 * a signature block — name, ``Organization, Title``, and the person's own
   canonical address, in a message that address sent.
 
+A trailing speech tag is not a statement of the role, and the person in the
+tag is not a founder. "Daniel is a co-founder of GANG, Frank said" is Frank
+reporting the clause. An appositive or a founders list inside a report
+("Frank said Daniel, co-founder of GANG, signed", "the note says GANG
+co-founders Daniel and Frank") is the same. The role is kept when the
+document states it beside the report ("Daniel is a co-founder of GANG, and
+Frank said the letter is filed") and when the named people are the ones
+speaking ("GANG co-founders Daniel and Frank said the letter is filed").
+
 Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
@@ -90,6 +99,65 @@ _COPULA = (
 )
 
 _DETERMINER = r"(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?"
+
+#: A word in the clause being tested, including an entity placeholder.
+_CLAUSE_WORD = r"(?:[A-Za-z][\w'’-]*|⟦\d+⟧)"
+
+#: Reporting verbs. A sentence-final tag ("Frank said", "the memo says")
+#: attributes the clause; it does not state it.
+_SPEECH_VERBS = (
+    r"said|says|saying|claimed|claims|claiming|wrote|writes|writing|reported|reports|"
+    r"alleged|alleges|alleging|insisted|insists|insisting|told|tells|telling|"
+    r"added|adds|adding|noted|notes|noting|asked|asks|asking"
+)
+#: Verbs whose complement is the clause itself.
+_BARE_SPEECH = (
+    r"said|says|saying|claimed|claims|claiming|believes|believed|thinks|thought|"
+    r"alleges|alleged|alleging|denies|denied|insists|insisted"
+)
+#: Verbs that take a listener before the clause: "told the board that Daniel".
+_TRANSITIVE_SPEECH = r"told|tells|telling|asked|asks|asking|informed|informs|warned|warns"
+#: Verbs that only count when "that" introduces the clause. Bare "heard" and
+#: "wrote" are perception and authorship, not a report of the role.
+_THAT_SPEECH = r"wrote|writes|writing|reported|reports|heard|suggested|suggests"
+
+_REPORTED_PREFIX = re.compile(
+    rf"(?:"
+    rf"\b(?:{_BARE_SPEECH})(?:\s+to\s+{_CLAUSE_WORD})?(?:\s+that)?"
+    rf"|\b(?:{_TRANSITIVE_SPEECH})(?:\s+{_CLAUSE_WORD}){{1,3}}?(?:\s+that)?"
+    rf"|\b(?:{_THAT_SPEECH})(?:\s+{_CLAUSE_WORD}){{0,3}}?\s+that"
+    rf"|according\s+to(?:\s+{_CLAUSE_WORD}){{1,4}}?"
+    rf")(?:\s+(?:the|a|an))?\s*[:,]?\s*$",
+    re.IGNORECASE,
+)
+_TAG_NAME = (
+    r"(?:⟦\d+⟧|[A-Z][\w'’-]*(?:\s+[A-Z][\w'’-]*){0,3}|"
+    r"the\s+(?:note|memo|email|letter|document|report|filing|minutes|board))"
+)
+#: "told the board" / "said to Frank" — a listener, not a new statement.
+_TAG_LISTENER = r"(?:\s+(?:the\s+|a\s+|an\s+)?(?:⟦\d+⟧|[A-Za-z][\w'’-]*)){1,3}"
+_TAG_VERB = (
+    rf"(?:{_SPEECH_VERBS})(?:\s+to{_TAG_LISTENER})?"
+    rf"|(?:{_TRANSITIVE_SPEECH}){_TAG_LISTENER}"
+)
+_TRAILING_SPEECH_TAG = re.compile(
+    rf"^\s*,\s*(?:as\s+)?(?:{_TAG_NAME}\s+(?:{_TAG_VERB})|(?:{_SPEECH_VERBS})\s+{_TAG_NAME})\s*(?:,|\.|$)",
+    re.IGNORECASE,
+)
+_ACCORDING_TO = re.compile(
+    r"^\s*,?\s*(?:as\s+)?according\s+to\s+(?:the\s+|a\s+|an\s+)?"
+    r"(?:⟦\d+⟧|[A-Za-z][\w'’-]*)(?:\s+[A-Za-z][\w'’-]*){0,5}\s*(?:,|\.|$)",
+    re.IGNORECASE,
+)
+_DUTY_SPEECH_TAG = re.compile(
+    rf",\s*(?:as\s+)?(?:"
+    rf"according\s+to\s+(?:the\s+|a\s+|an\s+)?(?:⟦\d+⟧|[A-Za-z][\w'’-]*)(?:\s+[A-Za-z][\w'’-]*){{0,5}}"
+    rf"|{_TAG_NAME}\s+(?:{_TAG_VERB})"
+    rf"|(?:{_SPEECH_VERBS})\s+{_TAG_NAME}"
+    rf")\s*$",
+    re.IGNORECASE,
+)
+_SPEECH_VERB_AFTER = re.compile(rf"^\s+(?:{_SPEECH_VERBS})\b", re.IGNORECASE)
 
 #: Up to two words of modifier before a role noun ("technical co-founder",
 #: "managing partner"). Checked against ``_BLOCKING_QUALIFIER`` afterwards.
@@ -340,6 +408,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        if _trailing_speech_tag(tokenized[match.end() :]):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -352,6 +422,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in appositive.finditer(tokenized):
+        if _reported_before(tokenized, match.start()):
+            continue
         emit(by_token[int(match.group("s1"))], by_token[int(match.group("o"))],
              match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "")
 
@@ -362,6 +434,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        if _reported_before(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -375,6 +449,15 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        if _reported_before(tokenized, match.start()):
+            continue
+        # "is a co-founder of GANG, Frank said" — Frank is the next clause,
+        # not the appositive of a founders list. "the founders of GANG, Frank
+        # and Daniel" has no copula in front of the role noun.
+        if _copula_object_before(tokenized, match.start()) and _SPEECH_VERB_AFTER.match(
+            tokenized[match.end() :]
+        ):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -392,7 +475,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in responsible.finditer(tokenized):
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
-        if not value or _BLOCKING_QUALIFIER.search(value):
+        if not value or _BLOCKING_QUALIFIER.search(value) or _DUTY_SPEECH_TAG.search(value):
             continue
         proposal = _proposal(document_id, subject, RESPONSIBLE_FOR, excerpt, RULE_RESPONSIBLE, value=value)
         if proposal is not None:
@@ -487,6 +570,38 @@ def _parse_title_line(line: str, index: EntityIndex) -> Optional[Tuple[Mention, 
     if not role_text or not role_pattern.match(role_text):
         return None
     return organization, role_text
+
+
+def _trailing_speech_tag(remainder: str) -> bool:
+    """Whether the words after a role are a tag attributing it to someone else.
+
+    ", Frank said", ", said Frank", ", the memo says", and "according to the
+    operating agreement" report the clause. ", and Frank said the letter is
+    filed" is a new clause, so the role in front of it still stands.
+    """
+    text = remainder or ""
+    return bool(_ACCORDING_TO.match(text) or _TRAILING_SPEECH_TAG.match(text))
+
+
+def _reported_before(tokenized: str, start: int) -> bool:
+    """Whether a reporting frame introduces the clause at ``start``.
+
+    The check is the ending of the prefix, so an earlier "said" does not cover
+    a later statement ("After Frank said hello, Daniel, co-founder of GANG,
+    signed").
+    """
+    return bool(_REPORTED_PREFIX.search(tokenized[:start]))
+
+
+def _copula_object_before(tokenized: str, start: int) -> bool:
+    """Whether the role noun is the object of a copula rather than a list head."""
+    return bool(
+        re.search(
+            rf"(?<![\w])(?:{_COPULA})\s+{_DETERMINER}(?:[A-Za-z][\w-]*\s+){{0,2}}$",
+            tokenized[:start],
+            re.IGNORECASE,
+        )
+    )
 
 
 def _predicate_for(role_text: str, prep: str) -> Tuple[Optional[str], str]:
