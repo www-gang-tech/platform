@@ -400,6 +400,64 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_bare_no_or_neither_is_not_a_role(self):
+        bodies = [
+            "Daniel Hirunrusme is no co-founder of GANG.",
+            "Daniel Hirunrusme is no CEO of GANG.",
+            "Daniel Hirunrusme is no Chief Executive Officer of GANG.",
+            "Daniel Hirunrusme is no founder of GANG.",
+            "Daniel Hirunrusme is no advisor to GANG.",
+            "Daniel Hirunrusme is no vendor for GANG.",
+            "Daniel Hirunrusme is no head of design of GANG.",
+            "Daniel Hirunrusme remains no partner at GANG.",
+            "Daniel Hirunrusme and Frank Godchaux are no co-founders of GANG.",
+            "Daniel Hirunrusme, no co-founder of GANG, signed the letter.",
+            "Daniel Hirunrusme is now no co-founder of GANG.",
+            "Daniel Hirunrusme is neither a co-founder of GANG nor a vendor.",
+            "Daniel is no co-founder of GANG.",
+            "The no co-founders of GANG, Daniel Hirunrusme and Frank Godchaux.",
+            "Neither co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.",
+            "Daniel Hirunrusme is no longer a co-founder of GANG.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+    def test_no_elsewhere_in_the_sentence_still_states_the_role(self):
+        cases = {
+            "No, Daniel Hirunrusme is a co-founder of GANG.": [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)],
+            "Daniel Hirunrusme is a co-founder of GANG, no exceptions.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme, co-founder of GANG, said no.": [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)],
+            "Daniel Hirunrusme is a co-founder of GANG. No one else is.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is a non-executive chair of GANG.": [(PERSON_DANIEL, "works_for", COMPANY_GANG)],
+            "Daniel Hirunrusme is a notable co-founder of GANG.": [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)],
+            "Daniel Hirunrusme is a no-charge vendor of GANG.": [(PERSON_DANIEL, "vendor_for", COMPANY_GANG)],
+            "The co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+
+    def test_a_duty_can_say_no(self):
+        bodies = {
+            "Daniel Hirunrusme is responsible for saying no to the extra carton.": "saying no to the extra carton",
+            "Daniel Hirunrusme is responsible for the no-charge returns program.": "the no-charge returns program",
+            "Daniel Hirunrusme is responsible for no additional budget.": "no additional budget",
+        }
+        for body, value in bodies.items():
+            with self.subTest(body=body):
+                (claim,) = self.claims(body)
+                self.assertEqual(claim.subject_entity_id, PERSON_DANIEL)
+                self.assertEqual(claim.predicate, "responsible_for")
+                self.assertEqual(claim.object_value, value)
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")
