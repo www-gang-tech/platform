@@ -76,13 +76,21 @@ def _e(name: str) -> str:
     return rf"⟦(?P<{name}>\d+)⟧"
 
 #: Qualifiers that turn a statement of role into something else: a denial, a
-#: former role, a possibility, a plan.
+#: former role, a possibility, a plan. A bare "no" is not in this list: the
+#: same pattern scans a stated duty, and "responsible for saying no" is still
+#: a duty. That denial is :func:`_denies_role`, checked only in the slot
+#: immediately before a role noun.
 _BLOCKING_QUALIFIER = re.compile(
     r"\b(?:not|never|no\s+longer|former(?:ly)?|ex|previous(?:ly)?|potential|prospective|"
     r"possible|proposed|future|would|could|might|may|should|wants?\s+to|hopes?\s+to|"
     r"plans?\s+to|to\s+be|if|interim|acting|candidate)\b",
     re.IGNORECASE,
 )
+
+#: A whole word immediately before a role noun that denies it: "is no
+#: co-founder", "is neither a co-founder", ", no co-founder of GANG,".
+#: "non-executive", "notable", and "no-charge" are different words.
+_ROLE_DENIAL_WORD = re.compile(r"no|neither", re.IGNORECASE)
 
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
@@ -92,7 +100,8 @@ _COPULA = (
 _DETERMINER = r"(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?"
 
 #: Up to two words of modifier before a role noun ("technical co-founder",
-#: "managing partner"). Checked against ``_BLOCKING_QUALIFIER`` afterwards.
+#: "managing partner"). Checked against ``_BLOCKING_QUALIFIER`` and
+#: ``_denies_role`` afterwards.
 _MODIFIER = r"(?P<mod>(?:[A-Za-z][\w-]*\s+){0,2}?)"
 
 #: Role nouns, most specific first. Each maps to a predicate family.
@@ -322,7 +331,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     claims: List[ClaimProposal] = []
 
     def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+        if modifier and (_BLOCKING_QUALIFIER.search(modifier) or _denies_role(modifier)):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -375,6 +384,9 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        # "the no co-founders of Y, X" — the denial sits outside the role noun.
+        if _denies_role(_word_before(tokenized, match.start())):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -516,6 +528,19 @@ def _predicate_for(role_text: str, prep: str) -> Tuple[Optional[str], str]:
     if family == "manufacturer":
         return (MANUFACTURER_FOR, "") if prep in ("for", "to", "of") else (None, "")
     return None, ""
+
+
+def _denies_role(text: str) -> bool:
+    """True when ``text`` contains the word "no" or "neither" on its own."""
+    return any(_ROLE_DENIAL_WORD.fullmatch(word) for word in (text or "").split())
+
+
+def _word_before(text: str, index: int) -> str:
+    """The whitespace-delimited word ending at ``index``."""
+    previous = (text or "")[:index].rstrip()
+    if not previous:
+        return ""
+    return previous.rsplit(None, 1)[-1]
 
 
 def _role_family(role_text: str) -> Optional[str]:
