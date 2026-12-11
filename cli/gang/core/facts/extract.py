@@ -12,7 +12,8 @@ Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
 the grammatical slot the pattern names, with nothing but the pattern between
-it and the role.
+it and the role. A role the document only alleges, or that it marks as
+honorary, nominal, titular, or so-called, is not a statement of that role.
 
 How it works: known entity names, aliases, and addresses in a sentence are
 replaced by placeholder tokens, and a small set of patterns runs over the
@@ -84,6 +85,32 @@ _BLOCKING_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: A role the document does not state. Kept off ``_BLOCKING_QUALIFIER``
+#: because that list also scans a stated duty: "the nominal fee schedule",
+#: "the once-yearly audit", and "the honorary reception" are duties.
+_UNSTATED_ADVERB = r"allegedly|reportedly|supposedly|purportedly|apparently"
+_UNSTATED_ADJECTIVE = (
+    r"alleged|apparent|supposed|purported|"
+    r"so[\s-]called|self[\s-](?:styled|proclaimed|appointed)|"
+    r"honorary|nominal|titular|aspiring|putative|ostensible|"
+    r"rumou?red|unofficial|fake|faux|sham|phony|pseudo|once"
+)
+_UNSTATED_ROLE = re.compile(
+    rf"(?<![\w-])(?:{_UNSTATED_ADVERB}|{_UNSTATED_ADJECTIVE})(?![\w-])",
+    re.IGNORECASE,
+)
+#: The word has to sit on the noun a founder list or an organization prefix
+#: matches. An adverb may front a determiner ("allegedly a co-founder").
+#: "once" may do that only at the start of the clause, so "ask once the
+#: founders" stays a list. A verb does not: "alleged the co-founders" is the
+#: verb and its object, while "the alleged co-founders" is the adjective.
+_UNSTATED_ROLE_PREFIX = re.compile(
+    rf"(?:^(?:once|{_UNSTATED_ADVERB})|(?<![\w-])(?:{_UNSTATED_ADVERB})(?![\w-]))"
+    rf"\s+(?:a|an|the)\s+$"
+    rf"|(?<![\w-])(?:{_UNSTATED_ADVERB}|{_UNSTATED_ADJECTIVE})(?![\w-])(?:\s+|-)$",
+    re.IGNORECASE,
+)
+
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
@@ -92,7 +119,8 @@ _COPULA = (
 _DETERMINER = r"(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?"
 
 #: Up to two words of modifier before a role noun ("technical co-founder",
-#: "managing partner"). Checked against ``_BLOCKING_QUALIFIER`` afterwards.
+#: "managing partner"). Checked against ``_BLOCKING_QUALIFIER`` and
+#: ``_UNSTATED_ROLE`` afterwards.
 _MODIFIER = r"(?P<mod>(?:[A-Za-z][\w-]*\s+){0,2}?)"
 
 #: Role nouns, most specific first. Each maps to a predicate family.
@@ -322,7 +350,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     claims: List[ClaimProposal] = []
 
     def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+        if modifier and (_BLOCKING_QUALIFIER.search(modifier) or _UNSTATED_ROLE.search(modifier)):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -362,6 +390,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        if _unstated_role_before(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -375,6 +405,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        if _unstated_role_before(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -487,6 +519,11 @@ def _parse_title_line(line: str, index: EntityIndex) -> Optional[Tuple[Mention, 
     if not role_text or not role_pattern.match(role_text):
         return None
     return organization, role_text
+
+
+def _unstated_role_before(tokenized: str, start: int) -> bool:
+    """Whether a hearsay or non-office word is attached to the noun at ``start``."""
+    return bool(_UNSTATED_ROLE_PREFIX.search(tokenized[:start]))
 
 
 def _predicate_for(role_text: str, prep: str) -> Tuple[Optional[str], str]:
