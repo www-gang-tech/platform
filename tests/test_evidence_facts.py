@@ -363,6 +363,40 @@ class RelationExtractionTests(unittest.TestCase):
                 (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
                 (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
             ],
+            "Daniel Hirunrusme is a technical co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is a notable co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is the founding CEO of GANG.": [
+                (PERSON_DANIEL, "works_for", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme, the technical co-founder of GANG, signed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is officially a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is still a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is a de facto co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "As a co-founder of GANG, Daniel Hirunrusme signed the letter.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Please ask once the founders of GANG, Frank Godchaux, to reply.": [
+                (PERSON_FRANK, "founder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme alleged the co-founders of GANG, Frank Godchaux, had signed.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Allegedly a vendor called the co-founders of GANG, Frank Godchaux and Daniel Hirunrusme.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+            ],
         }
         for body, expected in cases.items():
             with self.subTest(body=body):
@@ -399,6 +433,57 @@ class RelationExtractionTests(unittest.TestCase):
         for body in bodies:
             with self.subTest(body=body):
                 self.assertClaims(body, [])
+
+    def test_an_alleged_or_honorary_role_is_not_a_statement(self):
+        bodies = [
+            "Daniel Hirunrusme is allegedly a co-founder of GANG.",
+            "Daniel Hirunrusme is reportedly the CEO of GANG.",
+            "Daniel Hirunrusme is supposedly a co-founder of GANG.",
+            "Daniel Hirunrusme is purportedly the Chief Executive Officer of GANG.",
+            "Daniel Hirunrusme is apparently a co-founder of GANG.",
+            "Daniel Hirunrusme is the honorary co-founder of GANG.",
+            "Daniel Hirunrusme is the nominal CEO of GANG.",
+            "Daniel Hirunrusme is the titular CEO of GANG.",
+            "Daniel Hirunrusme is the so-called co-founder of GANG.",
+            "Daniel Hirunrusme is a so called co-founder of GANG.",
+            "Daniel Hirunrusme is the aspiring co-founder of GANG.",
+            "Daniel Hirunrusme is the unofficial CEO of GANG.",
+            "Daniel Hirunrusme is the rumored CEO of GANG.",
+            "Daniel Hirunrusme is the putative CEO of GANG.",
+            "Daniel Hirunrusme is the ostensible CEO of GANG.",
+            "Daniel Hirunrusme is an apparent co-founder of GANG.",
+            "Daniel Hirunrusme is the supposed co-founder of GANG.",
+            "Daniel Hirunrusme is the purported CEO of GANG.",
+            "Daniel Hirunrusme is a fake co-founder of GANG.",
+            "Daniel Hirunrusme, allegedly a co-founder of GANG, signed the letter.",
+            "Daniel Hirunrusme, a self-proclaimed co-founder of GANG, signed.",
+            "Daniel Hirunrusme, a self-styled co-founder of GANG, signed.",
+            "Daniel Hirunrusme, once a co-founder of GANG, signed the letter.",
+            "The alleged co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.",
+            "The alleged GANG co-founders Daniel Hirunrusme and Frank Godchaux signed.",
+            "The honorary co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
+            "The so-called founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
+            "The nominal founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
+            "Once a co-founder of GANG, Daniel Hirunrusme signed the letter.",
+            "Allegedly a co-founder of GANG, Daniel Hirunrusme signed the letter.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+    def test_a_duty_that_uses_those_words_is_kept(self):
+        cases = {
+            "Daniel Hirunrusme is responsible for the nominal fee schedule.": "the nominal fee schedule",
+            "Daniel Hirunrusme is responsible for the once-yearly audit.": "the once-yearly audit",
+            "Daniel Hirunrusme is responsible for the honorary reception.": "the honorary reception",
+            "Daniel Hirunrusme is responsible for the so-called final review.": "the so-called final review",
+            "Daniel Hirunrusme is responsible for the allegedly late shipment.": "the allegedly late shipment",
+        }
+        for body, duty in cases.items():
+            with self.subTest(body=body):
+                (claim,) = self.claims(body)
+                self.assertEqual(claim.predicate, "responsible_for")
+                self.assertEqual(claim.object_value, duty)
 
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
