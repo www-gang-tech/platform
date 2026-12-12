@@ -400,6 +400,91 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_contrast_does_not_assign_the_role_it_sets_aside(self):
+        bodies = [
+            "Unlike a co-founder of GANG, Daniel Hirunrusme signed the letter.",
+            "Unlike the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux signed the letter.",
+            "Unlike the two co-founders of GANG, Daniel Hirunrusme and Frank Godchaux signed the letter.",
+            "Unlike one of the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "Not unlike a co-founder of GANG, Daniel Hirunrusme signed the letter.",
+            "And unlike the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "However, unlike a co-founder of GANG, Daniel Hirunrusme signed the letter.",
+            "Besides the co-founders of GANG, Daniel Hirunrusme attended the review.",
+            "Rather than the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "Rather than being the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux signed.",
+            "Instead of the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "Instead of being a co-founder of GANG, Daniel Hirunrusme signed the letter.",
+            "Other than the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "Except the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "Except for a co-founder of GANG, Daniel Hirunrusme signed the letter.",
+            "Aside from the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "Apart from the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "Excluding the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux signed the letter.",
+            "With the exception of the co-founders of GANG, Daniel Hirunrusme signed the letter.",
+            "Unlike GANG co-founders, Daniel Hirunrusme and Frank Godchaux signed the letter.",
+            "Unlike GANG's founders, Daniel Hirunrusme signed the letter.",
+            "Unlike GANG CEO, Daniel Hirunrusme signed the letter.",
+            "Daniel Hirunrusme, unlike a co-founder of GANG, signed the letter.",
+            "Daniel Hirunrusme is unlike a co-founder of GANG in this matter.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+    def test_a_role_beside_a_contrast_is_still_stated(self):
+        both = [
+            (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+            (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+        ]
+        founders = [
+            (PERSON_DANIEL, "founder_of", COMPANY_GANG),
+            (PERSON_FRANK, "founder_of", COMPANY_GANG),
+        ]
+        cases = {
+            "Besides, the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed the letter.": both,
+            "As the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux signed the letter.": both,
+            "The co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed the letter.": both,
+            "A co-founder of GANG, Daniel Hirunrusme signed the letter today.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Besides being a co-founder of GANG, Daniel Hirunrusme signed the letter.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Aside from being a co-founder of GANG, Daniel Hirunrusme signed the letter.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Other than that, the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": both,
+            "Rather than wait, the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": both,
+            "Instead of waiting, the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": both,
+            "Unlike before, the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": both,
+            "Unlike the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, the vendor shipped late.": both,
+            "Everyone signed except the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux.": both,
+            "The company chose Dana rather than the co-founders of GANG, Frank Godchaux and Daniel Hirunrusme.": both,
+            "GANG co-founders Daniel Hirunrusme and Frank Godchaux met the factory.": both,
+            "As GANG co-founders, Daniel Hirunrusme and Frank Godchaux signed the letter.": both,
+            "Unlike GANG co-founders Daniel Hirunrusme and Frank Godchaux, the vendor shipped late.": both,
+            "Unlike GANG's founders Daniel Hirunrusme and Frank Godchaux, the vendor shipped late.": founders,
+            "Unlike GANG CEO Daniel Hirunrusme, Frank Godchaux signed the letter.": [
+                (PERSON_DANIEL, "works_for", COMPANY_GANG)
+            ],
+            "Unlike Daniel Hirunrusme, Frank Godchaux is a co-founder of GANG.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is a co-founder of GANG, and unlike Frank Godchaux he signed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Please ask the founders of GANG, Frank Godchaux, to reply today.": [
+                (PERSON_FRANK, "founder_of", COMPANY_GANG)
+            ],
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+        duty = "Daniel Hirunrusme is responsible for the other than usual schedule."
+        (claim,) = self.claims(duty)
+        self.assertEqual(claim.predicate, "responsible_for")
+        self.assertEqual(claim.object_value, "the other than usual schedule")
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")

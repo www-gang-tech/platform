@@ -84,6 +84,33 @@ _BLOCKING_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: A contrast or exclusion in front of a role the sentence then sets aside:
+#: "Unlike a co-founder of GANG, Daniel signed." The named person is the
+#: subject of what follows, not the holder of the role. Kept off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty
+#: ("responsible for the other than usual schedule"). "Besides being a
+#: co-founder" still states the role; "instead of being" does not.
+_ROLE_DETERMINER = r"(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?"
+_ROLE_COUNT = r"(?:(?:two|three|both)\s+)?"
+_CONTRAST_DENIAL = r"(?:unlike|rather\s+than|instead\s+of)"
+_CONTRAST_EXCLUSION = (
+    r"(?:other\s+than|except(?:\s+for)?|(?:with\s+the\s+)?exception\s+of|"
+    r"aside\s+from|apart\s+from|excluding|besides)"
+)
+_CONTRAST_BEFORE = re.compile(
+    rf"(?:\b{_CONTRAST_DENIAL}(?:\s+being)?|\b{_CONTRAST_EXCLUSION})\s+{_ROLE_DETERMINER}{_ROLE_COUNT}$",
+    re.IGNORECASE,
+)
+_CONTRASTIVE_MODIFIER = re.compile(
+    rf"^(?:{_CONTRAST_DENIAL}|{_CONTRAST_EXCLUSION})\b(?:\s+\S+)?$",
+    re.IGNORECASE,
+)
+_CONTRAST_LEAD = re.compile(
+    r"^(?:(?:and|but|yet|so|then|also|still|now|today|yesterday|however|meanwhile|currently)\s*,?\s+)*"
+    r"(?:(?:not|quite|much|very|just)\s+)?$",
+    re.IGNORECASE,
+)
+
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
@@ -271,6 +298,27 @@ def sentences(text: str) -> List[str]:
     return [part.strip() for part in _SENTENCE_SPLIT.split(text or "") if part.strip()]
 
 
+def _contrastive_modifier(modifier: str) -> bool:
+    text = re.sub(r"\s+", " ", modifier or "").strip()
+    return bool(text) and _CONTRASTIVE_MODIFIER.fullmatch(text) is not None
+
+
+def _contrast_sets_role_aside(tokenized: str, role_start: int, match_end: int) -> bool:
+    """A sentence-initial contrast whose names are the next clause's subject.
+
+    "Unlike the co-founders of GANG, Daniel signed" names Daniel as the
+    subject, so the role is not his. "Unlike the co-founders of GANG, Daniel
+    and Frank, the vendor shipped" closes the names with a comma: they are
+    the co-founders. "Everyone signed except the co-founders of GANG, Daniel
+    and Frank" states the role after other words, and that fact is kept.
+    """
+    window = tokenized[:role_start]
+    found = _CONTRAST_BEFORE.search(window)
+    if found is None or _CONTRAST_LEAD.fullmatch(window[: found.start()]) is None:
+        return False
+    return not tokenized[match_end:].lstrip().startswith(",")
+
+
 # --------------------------------------------------------------- extraction
 
 
@@ -322,7 +370,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     claims: List[ClaimProposal] = []
 
     def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+        if modifier and (_BLOCKING_QUALIFIER.search(modifier) or _contrastive_modifier(modifier)):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -358,10 +406,12 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     # "Y co-founders X and Z" / "Y's founders, X and Z" / "Y CEO X"
     prefix = re.compile(
         rf"{_e('o')}(?:['’]s)?\s+(?P<role>co-?\s?founders?|founders?|ceo|cto|coo|cfo|cmo|president)"
-        rf"\s*,?\s+{_e('s1')}(?:\s*,?\s*(?:and|&)\s+{_e('s2')})?",
+        rf"\s*(?P<list_comma>,)?\s+{_e('s1')}(?:\s*,?\s*(?:and|&)\s+{_e('s2')})?",
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        if match.group("list_comma") and _contrast_sets_role_aside(tokenized, match.start(), match.end()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -375,6 +425,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        if _contrast_sets_role_aside(tokenized, match.start(), match.end()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
