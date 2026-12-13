@@ -595,6 +595,55 @@ class DecisionExtractionTests(unittest.TestCase):
         self.assertEqual(self.decisions(body, formal=True)[0][1], "approved")
         self.assertEqual(self.decisions(body, formal=False), [])
 
+    def test_a_counterfactual_is_not_an_approval(self):
+        absent = [
+            "The team would have approved the outer carton design.\n",
+            "The team might have approved the outer carton design.\n",
+            "The team could have approved the outer carton design.\n",
+            "The board should have approved the outer carton design.\n",
+            "We would've approved the outer carton design.\n",
+            "The team would have agreed to ship the thicker carton.\n",
+            "The team might have decided to use the thicker carton.\n",
+            "Management could have selected the thicker carton finish.\n",
+            "The executive team might have rejected the side wrap design.\n",
+            "The founders should have selected the thicker carton finish.\n",
+            "Everyone may have approved the outer carton design.\n",
+            "Both founders might have approved the thicker carton finish.\n",
+            (
+                "Packaging Handoff decisions\n"
+                ": The team would have approved the outer carton. Jess will prototype it.\n"
+            ),
+        ]
+        for body in absent:
+            with self.subTest(body=body):
+                self.assertEqual(self.decisions(body), [])
+
+        topic = (
+            "Packaging Handoff decisions\n"
+            ": The team would have approved the outer carton. The team agreed to use the top foam.\n"
+        )
+        self.assertEqual(
+            self.decisions(topic, formal=False),
+            [("The team agreed to use the top foam.", "agreed", "Packaging Handoff")],
+        )
+        compound = "The team would have approved the wrap and agreed to use the foam.\n"
+        self.assertEqual(
+            self.decisions(compound),
+            [("The team would have approved the wrap and agreed to use the foam.", "agreed", "")],
+        )
+
+        kept = [
+            ("The team has approved the outer carton for the first shipment.\n", "approved"),
+            ("The team had approved the outer carton before the review.\n", "approved"),
+            ("The team, which would have waited, approved the outer carton design.\n", "approved"),
+            ("The team approved the carton they would have rejected last quarter.\n", "approved"),
+            ("Daniel and Frank approved the thicker carton for the first shipment.\n", "approved"),
+        ]
+        for body, status in kept:
+            with self.subTest(body=body):
+                found = self.decisions(body)
+                self.assertEqual([item[1] for item in found], [status])
+
     def test_what_is_not_a_decision(self):
         bodies = [
             "Decision Required\n\nChoose the print vendor.\n",

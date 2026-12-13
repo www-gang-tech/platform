@@ -84,8 +84,8 @@ A decision is materialized only where the document marks it as one:
 | --- | --- |
 | `decision-section` | a `Decision` / `Decisions` / `Key Decisions` / `Decisions / Alignment` heading and the items under it; status lines (`Aligned`, `Approved / Aligned`) and item labels (`*Packaging*`) are kept |
 | `decision-inline` | `Decision made: …`, `Decision: …` |
-| `decision-topic` | a meeting-summary topic "… decisions" and its `: …` paragraph, keeping the sentences with a decision verb |
-| `group-agreement` | formal notes only: "The team approved…", "The group aligned on…"; also "No decision was made to…", recorded as `not decided` |
+| `decision-topic` | a meeting-summary topic "… decisions" and its `: …` paragraph, keeping the sentences with a decision verb. A counterfactual verb does not qualify |
+| `group-agreement` | formal notes only: "The team approved…", "The group aligned on…"; also "No decision was made to…", recorded as `not decided`. A counterfactual against the verb ("would have approved", "might have approved") is not a decision |
 
 **Never a decision:**
 
@@ -95,6 +95,7 @@ A decision is materialized only where the document marks it as one:
 - anything in an agenda or in bulk mail
 - quoted replies
 - "we agreed to revisit…"
+- a counterfactual: "would have approved", "might have approved"
 
 A meeting's decisions are dated by the meeting date in the notes' title when
 there is one.
