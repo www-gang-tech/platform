@@ -400,6 +400,115 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_hypothetical_does_not_state_the_role(self):
+        bodies = [
+            "Imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "Imagine Daniel is a co-founder of GANG.",
+            "Suppose Daniel Hirunrusme is a co-founder of GANG.",
+            "Assume Daniel Hirunrusme is a co-founder of GANG.",
+            "Pretend Daniel Hirunrusme is a co-founder of GANG.",
+            "Imagine that Daniel Hirunrusme is a co-founder of GANG.",
+            "Let's imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "Let us suppose Daniel Hirunrusme is a co-founder of GANG.",
+            "Let’s assume Daniel Hirunrusme is a co-founder of GANG.",
+            "Assuming Daniel Hirunrusme is a co-founder of GANG, the letter can wait.",
+            "Supposing that Daniel Hirunrusme is a co-founder of GANG, proceed with the filing.",
+            "I imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "We assume Daniel Hirunrusme is a co-founder of GANG.",
+            "We assumed Daniel Hirunrusme is a co-founder of GANG.",
+            "Everyone imagines Daniel Hirunrusme is a co-founder of GANG.",
+            "Just pretend Daniel Hirunrusme is a co-founder of GANG.",
+            "Please assume Daniel Hirunrusme is a co-founder of GANG.",
+            "And suppose Daniel Hirunrusme is a co-founder of GANG.",
+            "However, imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "Do not assume Daniel Hirunrusme is a co-founder of GANG.",
+            "Don't assume Daniel Hirunrusme is a co-founder of GANG.",
+            "Imagine Daniel Hirunrusme and Frank Godchaux are the co-founders of GANG.",
+            "Suppose Daniel Hirunrusme serves as Chief Executive Officer of GANG.",
+            "Pretend Daniel Hirunrusme was a co-founder of GANG.",
+            "One can imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "We should pretend Daniel Hirunrusme is a co-founder of GANG.",
+            "They might assume Daniel Hirunrusme is a co-founder of GANG.",
+            "Imagine, Daniel Hirunrusme is a co-founder of GANG.",
+            "Suppose: Daniel Hirunrusme is a co-founder of GANG.",
+            "For the sake of argument, assume Daniel Hirunrusme is a co-founder of GANG.",
+            "Hypothetically, Daniel Hirunrusme is a co-founder of GANG.",
+            "In a hypothetical, Daniel Hirunrusme is a co-founder of GANG.",
+            "If we imagine Daniel Hirunrusme is a co-founder of GANG, the letter waits.",
+            "Nobody should assume Daniel Hirunrusme is a co-founder of GANG.",
+            "Let us pretend that Daniel Hirunrusme and Frank Godchaux are co-founders of GANG.",
+            "Imagine this: Daniel Hirunrusme is a co-founder of GANG.",
+            "Imagine if Daniel Hirunrusme is a co-founder of GANG.",
+            "We can only imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "I would never assume Daniel Hirunrusme is a co-founder of GANG.",
+            "The board asked us to imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "It is easy to imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "One might well imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "We do not pretend Daniel Hirunrusme is a co-founder of GANG.",
+            "Suppose, for a moment, that Daniel Hirunrusme is a co-founder of GANG.",
+            "Assume for a moment that Daniel Hirunrusme is a co-founder of GANG.",
+            "Assuming, then, that Daniel Hirunrusme is a co-founder of GANG.",
+            "What we imagine is that Daniel Hirunrusme is a co-founder of GANG.",
+            "To imagine Daniel Hirunrusme is a co-founder of GANG is a mistake.",
+            "The team would imagine Daniel Hirunrusme is a co-founder of GANG.",
+            "Pretend Daniel Hirunrusme is responsible for the packaging review.",
+            "Imagine Daniel Hirunrusme is responsible for the packaging review.",
+            "Daniel Hirunrusme is an imagined co-founder of GANG.",
+            "Daniel Hirunrusme is an imaginary co-founder of GANG.",
+            "Daniel Hirunrusme is a supposed co-founder of GANG.",
+            "Daniel Hirunrusme is a very supposed co-founder of GANG.",
+            "Daniel Hirunrusme is an assumed co-founder of GANG.",
+            "Daniel Hirunrusme is a pretend co-founder of GANG.",
+            "Daniel Hirunrusme is a pretended co-founder of GANG.",
+            "Daniel Hirunrusme is a hypothetical co-founder of GANG.",
+            "The imagined co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.",
+            "The supposed technical founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+    def test_a_role_beside_a_hypothetical_is_still_stated(self):
+        daniel = [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)]
+        both = [
+            (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+            (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+        ]
+        cases = {
+            "Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Daniel Hirunrusme is a technical co-founder of GANG.": daniel,
+            "Daniel Hirunrusme is a co-founder of GANG. Imagine the launch.": daniel,
+            "Daniel Hirunrusme is a co-founder of GANG, and imagine the launch.": daniel,
+            "Assuming the carton ships Friday, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "The board assumed the carton would ship, and Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Assuming that, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Daniel Hirunrusme is a co-founder of GANG, assuming the filing is complete.": daniel,
+            "Before we imagine, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "We imagine great things, and Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "The notes describe a hypothetical, and Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Imagine Daniel Hirunrusme is a co-founder of GANG. Frank Godchaux is a co-founder of GANG.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Imagine Daniel Hirunrusme, co-founder of GANG, signed the letter.": daniel,
+            "Daniel Hirunrusme, co-founder of GANG, signed the letter.": daniel,
+            "Suppose the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed the letter.": both,
+            "Assume GANG co-founders Daniel Hirunrusme and Frank Godchaux met the factory.": both,
+            "The co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed the letter.": both,
+            "GANG co-founders Daniel Hirunrusme and Frank Godchaux met the factory.": both,
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+        for duty, value in (
+            ("Daniel Hirunrusme is responsible for the pretend review.", "the pretend review"),
+            ("Daniel Hirunrusme is responsible for the imagined schedule.", "the imagined schedule"),
+            ("Daniel Hirunrusme is responsible for assuming the lease.", "assuming the lease"),
+        ):
+            with self.subTest(body=duty):
+                (claim,) = self.claims(duty)
+                self.assertEqual(claim.predicate, "responsible_for")
+                self.assertEqual(claim.object_value, value)
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")

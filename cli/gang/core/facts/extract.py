@@ -12,7 +12,9 @@ Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
 the grammatical slot the pattern names, with nothing but the pattern between
-it and the role.
+it and the role. A clause the document only imagines ("Imagine Daniel is a
+co-founder", "Suppose", "Assume", "Pretend", "Hypothetically") is not a
+statement either.
 
 How it works: known entity names, aliases, and addresses in a sentence are
 replaced by placeholder tokens, and a small set of patterns runs over the
@@ -81,6 +83,46 @@ _BLOCKING_QUALIFIER = re.compile(
     r"\b(?:not|never|no\s+longer|former(?:ly)?|ex|previous(?:ly)?|potential|prospective|"
     r"possible|proposed|future|would|could|might|may|should|wants?\s+to|hopes?\s+to|"
     r"plans?\s+to|to\s+be|if|interim|acting|candidate)\b",
+    re.IGNORECASE,
+)
+
+#: A hypothetical whose complement is the role clause itself: "Imagine Daniel
+#: is a co-founder." Kept off ``_BLOCKING_QUALIFIER`` because that list also
+#: scans a stated duty ("responsible for the pretend review"). "Assuming the
+#: carton ships, Daniel is a co-founder" still states the role — the frame
+#: has already closed on another clause.
+_HYPOTHETICAL_VERB = (
+    r"imagin(?:e[sd]?|ing)|suppos(?:e[sd]?|ing)|assum(?:e[sd]?|ing)|"
+    r"pretend(?:s|ed|ing)?|hypothetically"
+)
+_HYPOTHETICAL_CLAUSE = re.compile(
+    rf"\b(?P<verb>{_HYPOTHETICAL_VERB})"
+    rf"(?P<tail>(?:\s*,\s*(?:for\s+a\s+moment|then)\s*,?|\s+for\s+a\s+moment)?"
+    rf"(?:\s+if)?"
+    rf"(?:\s+(?:is|was|are|were)\s+that(?!\s*,))?"
+    rf"(?:\s+that(?!\s*,))?"
+    rf"(?:\s+this)?"
+    rf"\s*[:,]?\s*)$",
+    re.IGNORECASE,
+)
+_HYPOTHETICAL_LEAD = re.compile(
+    r"^(?:(?:and|but|yet|so|then|also|still|now|today|yesterday|however|meanwhile|"
+    r"currently|just|please|for\s+the\s+sake\s+of\s+argument|let(?:['’]s|\s+us)?)\s*,?\s+)*$",
+    re.IGNORECASE,
+)
+_HYPOTHETICAL_SCENARIO = re.compile(r"\bin\s+a\s+hypothetical\s*,?\s*$", re.IGNORECASE)
+#: An adjective on the role noun ("an imagined co-founder"), not a duty that
+#: merely contains the word ("responsible for the pretend review").
+_HYPOTHETICAL_ADJECTIVE = (
+    r"imagined|imaginary|supposed|assumed|pretended|pretend|hypothetical"
+)
+_HYPOTHETICAL_MODIFIER = re.compile(
+    rf"(?:(?:{_HYPOTHETICAL_ADJECTIVE})(?:\s+[A-Za-z][\w-]*)?"
+    rf"|(?:[A-Za-z][\w-]*\s+)(?:{_HYPOTHETICAL_ADJECTIVE}))",
+    re.IGNORECASE,
+)
+_HYPOTHETICAL_ROLE_ADJECTIVE = re.compile(
+    rf"\b(?:{_HYPOTHETICAL_ADJECTIVE})(?:\s+[A-Za-z][\w-]*)?\s+$",
     re.IGNORECASE,
 )
 
@@ -271,6 +313,34 @@ def sentences(text: str) -> List[str]:
     return [part.strip() for part in _SENTENCE_SPLIT.split(text or "") if part.strip()]
 
 
+def _hypothetical_clause(prefix: str) -> bool:
+    """Whether a hypothetical frame's complement is the clause that follows.
+
+    "Imagine Daniel is a co-founder" and "What we imagine is that Daniel is
+    a co-founder" put the role inside the frame. "Assuming the carton ships,
+    Daniel is a co-founder" does not: the frame already took another clause.
+    A comma after the verb introduces the role only when the frame opens the
+    sentence ("Imagine, Daniel is", "Hypothetically, Daniel is"). "Before we
+    imagine, Daniel is a co-founder" has closed a different clause.
+    """
+    text = prefix or ""
+    scenario = _HYPOTHETICAL_SCENARIO.search(text)
+    if scenario is not None and _HYPOTHETICAL_LEAD.fullmatch(text[: scenario.start()]) is not None:
+        return True
+    match = _HYPOTHETICAL_CLAUSE.search(text)
+    if match is None:
+        return False
+    tail = match.group("tail") or ""
+    if re.search(r"[:,]\s*$", tail) is None:
+        return True
+    return _HYPOTHETICAL_LEAD.fullmatch(text[: match.start()]) is not None
+
+
+def _hypothetical_modifier(modifier: str) -> bool:
+    text = re.sub(r"\s+", " ", modifier or "").strip()
+    return bool(text) and _HYPOTHETICAL_MODIFIER.fullmatch(text) is not None
+
+
 # --------------------------------------------------------------- extraction
 
 
@@ -322,7 +392,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     claims: List[ClaimProposal] = []
 
     def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+        if modifier and (_BLOCKING_QUALIFIER.search(modifier) or _hypothetical_modifier(modifier)):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -339,6 +409,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     )
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
+            continue
+        if _hypothetical_clause(tokenized[: match.start()]):
             continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
@@ -375,6 +447,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        if _HYPOTHETICAL_ROLE_ADJECTIVE.search(tokenized[: match.start()]):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -390,6 +464,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in responsible.finditer(tokenized):
+        if _hypothetical_clause(tokenized[: match.start()]):
+            continue
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):
