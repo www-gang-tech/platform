@@ -12,7 +12,9 @@ Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
 the grammatical slot the pattern names, with nothing but the pattern between
-it and the role.
+it and the role. A clause the document only supposes ("Say Daniel is a
+co-founder", "On the assumption that Daniel is a co-founder") is not a
+statement either.
 
 How it works: known entity names, aliases, and addresses in a sentence are
 replaced by placeholder tokens, and a small set of patterns runs over the
@@ -81,6 +83,35 @@ _BLOCKING_QUALIFIER = re.compile(
     r"\b(?:not|never|no\s+longer|former(?:ly)?|ex|previous(?:ly)?|potential|prospective|"
     r"possible|proposed|future|would|could|might|may|should|wants?\s+to|hopes?\s+to|"
     r"plans?\s+to|to\s+be|if|interim|acting|candidate)\b",
+    re.IGNORECASE,
+)
+
+#: A supposition whose complement is the role clause itself. Kept off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty
+#: ("responsible for the say review", "responsible for the assumption
+#: schedule"). "Say the carton ships, Daniel is a co-founder" still states
+#: the role — the frame already took another clause. "Say" counts when it
+#: opens the sentence, so "We say Daniel is a co-founder" stays a statement.
+_SAY_LEAD = re.compile(
+    r"^(?:[\"“‘'«»]\s*)?"
+    r"(?:(?:and|but|yet|so|then|also|still|now|just|please|however|meanwhile|"
+    r"do\s+not|don['’]t|never|"
+    r"for\s+the\s+sake\s+of\s+argument|"
+    r"let(?:['’]s|\s+us)?)\s*,?\s+)*$",
+    re.IGNORECASE,
+)
+_SAY_FRAME = re.compile(
+    r"\b(?P<verb>say)"
+    r"(?P<tail>(?:\s*,\s*(?:for\s+a\s+moment|then)\s*,?|\s+for\s+a\s+moment)?"
+    r"(?:\s+if)?"
+    r"(?:\s+this)?"
+    r"(?:\s+that(?!\s*,))?"
+    r"\s*[:,]?\s*)$",
+    re.IGNORECASE,
+)
+_ASSUMPTION_FRAME = re.compile(
+    r"\b(?:(?:based|working)\s+)?(?:on|under|upon|given)\s+(?:the|an)\s+assumptions?\s+"
+    r"(?:that(?!\s*,)\s+)?$",
     re.IGNORECASE,
 )
 
@@ -271,6 +302,29 @@ def sentences(text: str) -> List[str]:
     return [part.strip() for part in _SENTENCE_SPLIT.split(text or "") if part.strip()]
 
 
+def _supposition_clause(prefix: str) -> bool:
+    """Whether a supposition frame's complement is the clause that follows.
+
+    "Say Daniel is a co-founder" and "On the assumption that Daniel is a
+    co-founder" put the role inside the frame. "Say the carton ships, Daniel
+    is a co-founder" does not: the frame already took another clause. A comma
+    after "say" introduces the role only when the frame opens the sentence
+    ("Say, Daniel is"). "Before we say, Daniel is a co-founder" has closed a
+    different clause.
+    """
+    text = prefix or ""
+    if _ASSUMPTION_FRAME.search(text) is not None:
+        return True
+    match = _SAY_FRAME.search(text)
+    if match is None:
+        return False
+    before = text[: match.start()]
+    if _SAY_LEAD.fullmatch(before) is not None:
+        return True
+    # An imperative after a clause break ("…; say", "Notes: Say", "“Say").
+    return re.search(r"(?:[.;:!?—–]|[\"“‘'])\s*$", before) is not None
+
+
 # --------------------------------------------------------------- extraction
 
 
@@ -340,6 +394,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        if _supposition_clause(tokenized[: match.start()]):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -390,6 +446,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in responsible.finditer(tokenized):
+        if _supposition_clause(tokenized[: match.start()]):
+            continue
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):
