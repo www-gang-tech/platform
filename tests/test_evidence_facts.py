@@ -400,6 +400,88 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_reported_speech_does_not_state_the_role(self):
+        bodies = [
+            "People say Daniel Hirunrusme is a co-founder of GANG.",
+            "People say that Daniel Hirunrusme is a co-founder of GANG.",
+            "People say, Daniel Hirunrusme is a co-founder of GANG.",
+            "People say: Daniel Hirunrusme is a co-founder of GANG.",
+            "The letter says Daniel Hirunrusme is a co-founder of GANG.",
+            "The letter says that Daniel Hirunrusme is a co-founder of GANG.",
+            "A letter says Daniel is a co-founder of GANG.",
+            "“The letter says Daniel Hirunrusme is a co-founder of GANG.”",
+            "I would say Daniel Hirunrusme is a co-founder of GANG.",
+            "I would say that Daniel Hirunrusme is a co-founder of GANG.",
+            "I’d say Daniel Hirunrusme is a co-founder of GANG.",
+            "I would not say Daniel Hirunrusme is a co-founder of GANG.",
+            "We would say Daniel Hirunrusme is a co-founder of GANG.",
+            "To say Daniel Hirunrusme is a co-founder of GANG is a mistake.",
+            "To say that Daniel Hirunrusme is a co-founder of GANG is a mistake.",
+            "Not to say Daniel Hirunrusme is a co-founder of GANG.",
+            "Frank Godchaux says Daniel Hirunrusme is a co-founder of GANG.",
+            "Daniel Hirunrusme said Frank Godchaux is a co-founder of GANG.",
+            "Daniel Hirunrusme said Dana Reyes is a co-founder of GANG.",
+            "Frank said that Daniel Hirunrusme is a co-founder of GANG.",
+            "They say Daniel Hirunrusme and Frank Godchaux are the co-founders of GANG.",
+            "The letter says Daniel Hirunrusme serves as Chief Executive Officer of GANG.",
+            "The letter says Daniel Hirunrusme was a co-founder of GANG.",
+            "When the letter says Daniel Hirunrusme is a co-founder of GANG, the filing can wait.",
+            "Before we say Daniel Hirunrusme is a co-founder of GANG, the filing can wait.",
+            "People say Daniel Hirunrusme is responsible for the packaging review.",
+            "I would say Daniel Hirunrusme is responsible for the packaging review.",
+            "The letter says Daniel Hirunrusme is responsible for the packaging review.",
+            "Frank Godchaux said Daniel Hirunrusme is responsible for the packaging review.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+    def test_a_role_beside_reported_speech_is_still_stated(self):
+        daniel = [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)]
+        both = [
+            (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+            (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+        ]
+        cases = {
+            "Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Daniel Hirunrusme is a technical co-founder of GANG.": daniel,
+            "We say Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "I say Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "We say that Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Before we say, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "After the letter says, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "After they say, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "They say great things, and Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "People say the carton ships, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Say the carton ships, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Say that, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "For the sake of argument, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Given that Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Daniel Hirunrusme is a co-founder of GANG, people say.": daniel,
+            "People say Daniel Hirunrusme, co-founder of GANG, signed the letter.": daniel,
+            "The letter says Daniel Hirunrusme, co-founder of GANG, signed the letter.": daniel,
+            "People say the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": both,
+            "People say GANG co-founders Daniel Hirunrusme and Frank Godchaux met the factory.": both,
+            "People say Daniel Hirunrusme is a co-founder of GANG. Frank Godchaux is a co-founder of GANG.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+        for duty, value in (
+            ("Daniel Hirunrusme is responsible for the say review.", "the say review"),
+            ("Daniel Hirunrusme is responsible for what people say.", "what people say"),
+            ("Daniel Hirunrusme is responsible for saying the schedule.", "saying the schedule"),
+            ("We say Daniel Hirunrusme is responsible for the packaging review.", "the packaging review"),
+            ("I say Daniel Hirunrusme is responsible for the packaging review.", "the packaging review"),
+            ("Before we say, Daniel Hirunrusme is responsible for the packaging review.", "the packaging review"),
+        ):
+            with self.subTest(body=duty):
+                (claim,) = self.claims(duty)
+                self.assertEqual(claim.predicate, "responsible_for")
+                self.assertEqual(claim.object_value, value)
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")

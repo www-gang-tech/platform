@@ -12,7 +12,11 @@ Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
 the grammatical slot the pattern names, with nothing but the pattern between
-it and the role.
+it and the role. Reported speech is not a statement either. "People say
+Daniel is a co-founder", "The letter says Daniel is a co-founder", "I would
+say Daniel is a co-founder", and "To say Daniel is a co-founder is a mistake"
+put the role inside what someone says. "We say Daniel is a co-founder" is the
+document stating it.
 
 How it works: known entity names, aliases, and addresses in a sentence are
 replaced by placeholder tokens, and a small set of patterns runs over the
@@ -81,6 +85,28 @@ _BLOCKING_QUALIFIER = re.compile(
     r"\b(?:not|never|no\s+longer|former(?:ly)?|ex|previous(?:ly)?|potential|prospective|"
     r"possible|proposed|future|would|could|might|may|should|wants?\s+to|hopes?\s+to|"
     r"plans?\s+to|to\s+be|if|interim|acting|candidate)\b",
+    re.IGNORECASE,
+)
+
+#: A speech verb whose complement is the role clause. Kept off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty
+#: ("responsible for the say review", "responsible for what people say").
+#: "Say" with no speaker is an imperative and is not this frame. "We say" and
+#: "I say" are the document stating the role; "I would say" is only a hedge.
+_SPEECH_VERB = re.compile(
+    r"(?<![A-Za-z0-9_'’\-])(?P<verb>says|said|say)(?![A-Za-z0-9_'’\-])",
+    re.IGNORECASE,
+)
+_SPEECH_TAIL = re.compile(r"(?:\s+that(?!\s*,))?\s*[:,]?\s*", re.IGNORECASE)
+_SPEECH_FUNCTION = re.compile(
+    r"^(?:not|never|please|just|then|now|also|still|so|and|but|yet|or|however|meanwhile|"
+    r"again|simply|only|even|always|let|lets|let's|us|do|don|don't|to|for|of|if|when|as|"
+    r"that|this|nor|rather|n't)$",
+    re.IGNORECASE,
+)
+_SPEECH_OPENER = re.compile(
+    r"^(?:before|after|when|once|if|until|unless|although|though|while|as|because|since|"
+    r"whenever|whereas)$",
     re.IGNORECASE,
 )
 
@@ -271,6 +297,47 @@ def sentences(text: str) -> List[str]:
     return [part.strip() for part in _SENTENCE_SPLIT.split(text or "") if part.strip()]
 
 
+def _speech_word(word: str) -> str:
+    return word.casefold().replace("’", "'").strip("\"“”‘’«»()[]")
+
+
+def _reported_speech(prefix: str) -> bool:
+    """Whether a speech verb's complement is the clause that follows.
+
+    "People say Daniel is a co-founder" and "The letter says that Daniel is a
+    co-founder" put the role inside the report. So do "I would say", "Frank
+    said", and "To say Daniel is a co-founder is a mistake". "We say" and
+    "I say" stay statements. A comma closes a subordinate clause ("Before we
+    say, Daniel is", "After the letter says, Daniel is") but not direct speech
+    ("People say, Daniel is"). "Say the carton ships, Daniel is" is not this
+    frame: that "say" already took another clause.
+    """
+    text = prefix or ""
+    verb_match = None
+    for match in _SPEECH_VERB.finditer(text):
+        if _SPEECH_TAIL.fullmatch(text[match.end() :]):
+            verb_match = match
+    if verb_match is None:
+        return False
+    verb = verb_match.group("verb").casefold()
+    head = text[: verb_match.start()]
+    subject = re.split(r"[,.;:!?—–]", head)[-1]
+    words = [folded for word in subject.split() if (folded := _speech_word(word))]
+    infinitive = bool(words) and words[-1] == "to"
+    if infinitive:
+        words = words[:-1]
+    if infinitive:
+        return True
+    if verb == "say" and words in (["i"], ["we"]):
+        return False
+    comma_closed = re.search(r"[,:]", text[verb_match.end() :]) is not None
+    if comma_closed and words and _SPEECH_OPENER.fullmatch(words[0]):
+        return False
+    if verb == "say" and (not words or all(_SPEECH_FUNCTION.fullmatch(word) for word in words)):
+        return False
+    return True
+
+
 # --------------------------------------------------------------- extraction
 
 
@@ -340,6 +407,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        if _reported_speech(tokenized[: match.start()]):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -390,6 +459,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in responsible.finditer(tokenized):
+        if _reported_speech(tokenized[: match.start()]):
+            continue
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):
