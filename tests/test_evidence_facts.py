@@ -400,6 +400,31 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_singular_appositive_does_not_enlist_the_next_name(self):
+        daniel = [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)]
+        cases = {
+            "Daniel Hirunrusme, co-founder of GANG, Frank Godchaux signed the letter.": daniel,
+            "Daniel, co-founder of GANG, Frank signed the letter.": daniel,
+            "Daniel Hirunrusme, the co-founder of GANG, Frank Godchaux signed.": daniel,
+            "Daniel Hirunrusme, technical co-founder of GANG, Frank Godchaux signed.": daniel,
+            "With Daniel Hirunrusme, co-founder of GANG, Frank Godchaux signed.": daniel,
+            "Daniel Hirunrusme, co-founder of GANG Frank Godchaux signed.": [],
+            "The founder of GANG, Frank Godchaux, signed the letter.": [
+                (PERSON_FRANK, "founder_of", COMPANY_GANG)
+            ],
+            "This summarizes the vision of the founders of GANG, Frank Godchaux and Daniel Hirunrusme.": [
+                (PERSON_FRANK, "founder_of", COMPANY_GANG),
+                (PERSON_DANIEL, "founder_of", COMPANY_GANG),
+            ],
+            "The co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")
