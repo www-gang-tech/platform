@@ -12,7 +12,8 @@ Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
 the grammatical slot the pattern names, with nothing but the pattern between
-it and the role.
+it and the role. A singular appositive names the person before it. The name
+after "Daniel, co-founder of GANG," is the next clause, not another founder.
 
 How it works: known entity names, aliases, and addresses in a sentence are
 replaced by placeholder tokens, and a small set of patterns runs over the
@@ -115,6 +116,13 @@ _ROLE_TERMS: Tuple[Tuple[str, str], ...] = (
 
 _ROLE = "(?P<role>" + "|".join(pattern for _, pattern in _ROLE_TERMS) + ")"
 _PREP = r"(?P<prep>of|at|for|to|with)"
+
+#: A person comma already opened this role phrase ("Daniel, technical co-founder").
+#: The founders-list pattern would otherwise read the next name as a member.
+_APPOSITIVE_HEAD = re.compile(
+    rf"{_e('head')}\s*,\s+{_DETERMINER}(?:[A-Za-z][\w-]*\s+){{0,2}}$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -368,18 +376,22 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
                  match.group("role"), "of", RULE_ORG_PREFIX)
 
-    # "the co-founders of Y, X and Z"
+    # "the co-founders of Y, X and Z". A singular appositive ("X, co-founder of
+    # Y,") already named its subject; the next name is another clause.
     founders_of = re.compile(
         rf"\b(?P<role>co-?\s?founders?|founders?)\s+of\s+{_e('o')}\s*,?\s+{_e('s1')}"
         rf"(?:\s*,?\s*(?:and|&)\s+{_e('s2')})?",
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        role_text = match.group("role")
+        if not role_text.casefold().endswith("s") and _APPOSITIVE_HEAD.search(tokenized[: match.start()]):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), "of", RULE_FOUNDERS_OF)
+                 role_text, "of", RULE_FOUNDERS_OF)
 
     # "X is responsible for <stated thing>." Present tense only; a plan to be
     # responsible is not a responsibility, and task lists are the assignment
