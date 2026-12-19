@@ -400,6 +400,53 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_coordinated_appositive_keeps_every_named_subject(self):
+        both = [
+            (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+            (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+        ]
+        cases = {
+            "Daniel Hirunrusme and Frank Godchaux, co-founders of GANG, met.": both,
+            "Daniel and Frank, co-founders of GANG, signed the letter.": both,
+            "Daniel & Frank, co-founders of GANG, met.": both,
+            "Daniel, and Frank, co-founders of GANG, met.": both,
+            "Daniel and Frank, the co-founders of GANG, met.": both,
+            "Daniel and Frank, technical co-founders of GANG, met.": both,
+            "Daniel and Frank, our co-founders of GANG, met.": both,
+            "With Daniel and Frank, co-founders of GANG, signed.": both,
+            "Meet Daniel and Frank, co-founders of GANG.": both,
+            "Daniel and Frank, founders of GANG, met.": [
+                (PERSON_DANIEL, "founder_of", COMPANY_GANG),
+                (PERSON_FRANK, "founder_of", COMPANY_GANG),
+            ],
+            "Daniel and Frank, advisors to GANG, signed.": [
+                (PERSON_DANIEL, "advisor_to", COMPANY_GANG),
+                (PERSON_FRANK, "advisor_to", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme, co-founder of GANG, signed the letter.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "According to Daniel, Frank, co-founder of GANG, signed.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "According to Daniel, Frank and Dana Reyes, co-founders of GANG, signed.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANA, "cofounder_of", COMPANY_GANG),
+            ],
+            "Daniel met Frank, co-founder of GANG.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel or Frank, co-founders of GANG, signed.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "The co-founders of GANG, Daniel and Frank, met.": both,
+            "Daniel and Frank are the co-founders of GANG.": both,
+            "Daniel and Frank, former co-founders of GANG, met.": [],
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")

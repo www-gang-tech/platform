@@ -346,14 +346,17 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
                  match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "")
 
-    # "X, co-founder of Y," — the appositive must close.
+    # "X, co-founder of Y," — the appositive must close. A coordinated
+    # subject ("X and Z, co-founders of Y,") names every person in the list.
     appositive = re.compile(
         rf"{_e('s1')}\s*,\s+{_DETERMINER}{_MODIFIER}{_ROLE}\s+{_PREP}\s+(?:the\s+)?{_e('o')}\s*(?:[,.;:)]|$)",
         re.IGNORECASE,
     )
     for match in appositive.finditer(tokenized):
-        emit(by_token[int(match.group("s1"))], by_token[int(match.group("o"))],
-             match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "")
+        target = by_token[int(match.group("o"))]
+        for subject in _coordinated_subjects(tokenized, by_token, int(match.group("s1"))):
+            emit(subject, target, match.group("role"), match.group("prep"),
+                 RULE_APPOSITIVE, match.group("mod") or "")
 
     # "Y co-founders X and Z" / "Y's founders, X and Z" / "Y CEO X"
     prefix = re.compile(
@@ -523,6 +526,39 @@ def _role_family(role_text: str) -> Optional[str]:
         if re.fullmatch(pattern, role_text, re.IGNORECASE):
             return family
     return None
+
+
+#: "and" / "&" between two names, with an optional comma before the conjunction.
+_AND_COORDINATION = re.compile(r"^(?:\s*,)?\s+(?:and|&)\s+$", re.IGNORECASE)
+
+
+def _coordinated_subjects(
+    tokenized: str, by_token: Dict[int, Mention], last_number: int
+) -> List[Mention]:
+    """The person an appositive matched, plus a partner joined by "and" or "&".
+
+    "Daniel and Frank, co-founders of GANG" names both. A comma without
+    "and" does not: "According to Daniel, Frank, co-founder of GANG" still
+    names only Frank, and "According to Daniel, Frank and Dana Reyes,
+    co-founders of GANG" names Frank and Dana Reyes.
+    """
+    last = by_token[last_number]
+    subjects = [last]
+    if last.entity_type != "person" or last_number < 1:
+        return subjects
+    previous = by_token.get(last_number - 1)
+    if previous is None or previous.entity_type != "person":
+        return subjects
+    current_token = _TOKEN.format(last_number)
+    previous_token = _TOKEN.format(last_number - 1)
+    current_at = tokenized.find(current_token)
+    previous_at = tokenized.rfind(previous_token, 0, current_at)
+    if current_at < 0 or previous_at < 0:
+        return subjects
+    between = tokenized[previous_at + len(previous_token) : current_at]
+    if _AND_COORDINATION.match(between):
+        subjects.insert(0, previous)
+    return subjects
 
 
 def _tokenize(sentence: str, mentions: Sequence[Mention]) -> Tuple[str, Dict[int, Mention]]:
