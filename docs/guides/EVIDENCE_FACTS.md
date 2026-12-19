@@ -49,7 +49,7 @@ Only explicit statements produce a fact:
 | rule | example |
 | --- | --- |
 | `copular-role` | "Daniel Hirunrusme is a co-founder of GANG." |
-| `appositive-role` | "Daniel Hirunrusme, co-founder of GANG, signed…" |
+| `appositive-role` | "Daniel Hirunrusme, co-founder of GANG, signed…" / "Daniel Hirunrusme and Frank Godchaux, co-founders of GANG, signed…" |
 | `organization-role-prefix` | "GANG co-founders Daniel Hirunrusme and Frank Godchaux…" |
 | `founders-of-list` | "…the founders of GANG, Frank Godchaux and Daniel Hirunrusme." |
 | `signature-block` | name line, `Organization, Title`, and the person's own canonical address, in a message that address sent |
