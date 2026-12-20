@@ -84,6 +84,24 @@ _BLOCKING_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: The matched name is the second half of a denial or an alternative, not the
+#: subject of an outright statement: "neither Daniel nor Frank is",
+#: "Daniel or Frank is", "nor is Daniel, a co-founder". ``and`` is not here:
+#: "Daniel and Frank are co-founders" states both. These words stay off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty.
+_ALTERNATIVE_LEAD = re.compile(
+    r"(?:^|[\s,;:⟧])(?:and\s*/\s*or|nor|or)\s+(?:(?:is|was|are|were)\s+)?$",
+    re.IGNORECASE,
+)
+
+#: "Neither the co-founders of Y, X and Z" / "Neither GANG co-founders X".
+#: The denial sits in front of the list, so the names after it are not stated
+#: as holding the role.
+_NEITHER_LIST_LEAD = re.compile(
+    r"\b(?:neither|either)(?:\s+of)?(?:\s+the)?\s*$",
+    re.IGNORECASE,
+)
+
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
@@ -340,6 +358,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        if _alternative_subject(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -352,6 +372,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in appositive.finditer(tokenized):
+        if _alternative_subject(tokenized, match.start()):
+            continue
         emit(by_token[int(match.group("s1"))], by_token[int(match.group("o"))],
              match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "")
 
@@ -362,6 +384,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        if _neither_list(tokenized, match.start()) or _alternative_subject(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -375,6 +399,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        if _neither_list(tokenized, match.start()) or _alternative_subject(tokenized, match.start()):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -390,6 +416,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in responsible.finditer(tokenized):
+        if _alternative_subject(tokenized, match.start()):
+            continue
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):
@@ -516,6 +544,16 @@ def _predicate_for(role_text: str, prep: str) -> Tuple[Optional[str], str]:
     if family == "manufacturer":
         return (MANUFACTURER_FOR, "") if prep in ("for", "to", "of") else (None, "")
     return None, ""
+
+
+def _alternative_subject(text: str, start: int) -> bool:
+    """True when the name at ``start`` is joined by ``nor``, ``or``, or ``and/or``."""
+    return bool(_ALTERNATIVE_LEAD.search((text or "")[:start]))
+
+
+def _neither_list(text: str, start: int) -> bool:
+    """True when ``neither`` or ``either`` introduces the role list at ``start``."""
+    return bool(_NEITHER_LIST_LEAD.search((text or "")[:start]))
 
 
 def _role_family(role_text: str) -> Optional[str]:
