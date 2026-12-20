@@ -400,6 +400,97 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_neither_nor_or_or_coordination_is_not_a_role(self):
+        bodies = [
+            "Neither Daniel Hirunrusme nor Frank Godchaux is a co-founder of GANG.",
+            "Neither Daniel nor Frank is a co-founder of GANG.",
+            "Neither Daniel nor Frank are co-founders of GANG.",
+            "Neither Daniel, nor Frank, is a co-founder of GANG.",
+            "Neither Daniel nor Frank nor Dana Reyes is a co-founder of GANG.",
+            "Neither Daniel, Frank, nor Dana Reyes is a co-founder of GANG.",
+            "Neither Daniel nor Frank is a technical co-founder of GANG.",
+            "Neither Daniel nor Frank remains a co-founder of GANG.",
+            "Neither Daniel nor Frank is the CEO of GANG.",
+            "Neither Daniel nor Frank is an advisor to GANG.",
+            "Neither Daniel nor Frank is a partner at GANG.",
+            "Neither Daniel nor Frank is a vendor for GANG.",
+            "Neither Daniel nor Frank is a founder of GANG.",
+            "Neither Daniel nor Frank, co-founder of GANG, signed.",
+            "Neither Daniel nor Frank, co-founders of GANG, signed.",
+            "Neither the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.",
+            "Neither of the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.",
+            "Neither GANG co-founders Daniel Hirunrusme and Frank Godchaux signed.",
+            "Nor is Frank Godchaux, a co-founder of GANG.",
+            "Frank Godchaux is not, nor is Daniel Hirunrusme, a co-founder of GANG.",
+            "Daniel Hirunrusme or Frank Godchaux is a co-founder of GANG.",
+            "Either Daniel or Frank is a co-founder of GANG.",
+            "Daniel or Frank or Dana Reyes is a co-founder of GANG.",
+            "Daniel and/or Frank is a co-founder of GANG.",
+            "Daniel, or Frank, is a co-founder of GANG.",
+            "Daniel or Frank, co-founder of GANG, signed.",
+            "Someone or Frank is a co-founder of GANG.",
+            "Neither Daniel nor Frank is responsible for the packaging review.",
+            "Daniel or Frank is responsible for the packaging review.",
+            "NEITHER Daniel NOR Frank is a co-founder of GANG.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+    def test_neither_or_or_elsewhere_still_states_the_role(self):
+        cases = {
+            "Frank Godchaux is a co-founder of GANG.": [(PERSON_FRANK, "cofounder_of", COMPANY_GANG)],
+            "Daniel Hirunrusme and Frank Godchaux are the co-founders of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "Both Daniel Hirunrusme and Frank Godchaux are co-founders of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "Neither more nor less, Frank Godchaux is a co-founder of GANG.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Frank Godchaux is a co-founder of GANG, neither more nor less.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Frank Godchaux is a co-founder of GANG, neither Daniel nor Dana Reyes is.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Frank Godchaux is a co-founder of GANG. Neither Daniel nor Dana Reyes is.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Neither Daniel nor Frank signed. Frank Godchaux is a co-founder of GANG.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Frank Godchaux is a co-founder of GANG, or so they say.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "Frank Godchaux is a co-founder of GANG or not.": [
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG)
+            ],
+            "The co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "GANG co-founders Daniel Hirunrusme and Frank Godchaux met.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "Neither Daniel nor Frank is a co-founder of GANG, but Dana Reyes is a co-founder of GANG.": [
+                (PERSON_DANA, "cofounder_of", COMPANY_GANG)
+            ],
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+
+    def test_a_duty_can_name_an_alternative(self):
+        (claim,) = self.claims("Daniel Hirunrusme is responsible for intake or shipping.")
+        self.assertEqual(claim.subject_entity_id, PERSON_DANIEL)
+        self.assertEqual(claim.predicate, "responsible_for")
+        self.assertEqual(claim.object_value, "intake or shipping")
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")
