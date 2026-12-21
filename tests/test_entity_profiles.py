@@ -435,6 +435,61 @@ class NoInventedRoleTests(ProfileTestCase):
 
         self.assertEqual(quoted, [])
 
+    def test_a_contrast_does_not_identify_the_person_it_sets_aside(self):
+        seeded = self.seed()
+        daniel = self.entities().create(
+            "person", "Daniel Hirunrusme", aliases=["Daniel"], emails=["daniel@gang.example"]
+        )
+        write_markdown(
+            self.home / "vault/documents/contrast.md",
+            {
+                "id": "01a0be00-0000-7000-a000-00000000b022",
+                "type": "knowledge",
+                "source_type": "drive-file",
+                "title": "Role note",
+                "visibility": "private",
+                "status": "active",
+                "created": "2026-07-03",
+                "updated": "2026-07-03",
+            },
+            "Frank Godchaux rather than Daniel Hirunrusme is a co-founder of GANG.\n"
+            "Frank Godchaux but not Dana Reyes is a co-founder of GANG.\n"
+            "Daniel Hirunrusme, not Frank Godchaux, is a co-founder of GANG.\n",
+        )
+        self.entities().add_mention(
+            "01a0be00-0000-7000-a000-00000000b022", daniel.id, excerpt="Daniel Hirunrusme"
+        )
+        self.entities().add_mention(
+            "01a0be00-0000-7000-a000-00000000b022", seeded["frank"].id, excerpt="Frank Godchaux"
+        )
+        self.entities().add_mention(
+            "01a0be00-0000-7000-a000-00000000b022", seeded["dana"].id, excerpt="Dana Reyes"
+        )
+        self.build_index()
+
+        daniel = [
+            item.quote
+            for item in self.profiles().profile(daniel.id).statements
+            if item.kind == "statement"
+        ]
+        frank = [
+            item.quote
+            for item in self.profiles().profile(seeded["frank"].id).statements
+            if item.kind == "statement"
+        ]
+        dana = [
+            item.quote
+            for item in self.profiles().profile(seeded["dana"].id).statements
+            if item.kind == "statement"
+        ]
+
+        self.assertTrue(any("rather than Daniel Hirunrusme" in quote for quote in frank))
+        self.assertFalse(any("rather than Daniel Hirunrusme" in quote for quote in daniel))
+        self.assertTrue(any("but not Dana Reyes" in quote for quote in frank))
+        self.assertEqual(dana, [])
+        self.assertTrue(any("Daniel Hirunrusme, not Frank Godchaux" in quote for quote in daniel))
+        self.assertFalse(any("Daniel Hirunrusme, not Frank Godchaux" in quote for quote in frank))
+
 
 # =========================================== generated, never canonical
 
