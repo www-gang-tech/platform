@@ -95,6 +95,22 @@ _DETERMINER = r"(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?"
 #: "managing partner"). Checked against ``_BLOCKING_QUALIFIER`` afterwards.
 _MODIFIER = r"(?P<mod>(?:[A-Za-z][\w-]*\s+){0,2}?)"
 
+#: A named person the sentence sets aside: "Daniel, not Frank, is a
+#: co-founder", "Frank rather than Daniel is a co-founder". Kept off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty
+#: ("responsible for intake or shipping"). A trailing "not unlike Frank"
+#: does not disturb the role already stated for the subject.
+_EXCLUSION = r"(?:not|rather\s+than|instead\s+of|unlike)"
+_SET_ASIDE = (
+    rf"(?:\s*,?\s*(?:(?:and|but)\s+)?{_EXCLUSION}\s+{_e('x1')}"
+    rf"(?:\s*,?\s*(?:and|&)\s*{_e('x2')})?\s*,?)?"
+)
+_CONTRAST_BEFORE_NAME = re.compile(
+    rf"(?:^|[\s,;:(])(?:(?:and|but)\s+)?{_EXCLUSION}\s*$",
+    re.IGNORECASE,
+)
+_COPULAR_MODIFIER = re.compile(rf"^(?:{_COPULA})\b", re.IGNORECASE)
+
 #: Role nouns, most specific first. Each maps to a predicate family.
 _ROLE_TERMS: Tuple[Tuple[str, str], ...] = (
     ("cofounder", r"co-?\s?founders?"),
@@ -271,6 +287,19 @@ def sentences(text: str) -> List[str]:
     return [part.strip() for part in _SENTENCE_SPLIT.split(text or "") if part.strip()]
 
 
+def _name_is_set_aside(tokenized: str, start: int) -> bool:
+    """Whether the name at ``start`` is the person the sentence excludes.
+
+    ``start`` is the named group's offset, which sits on the digits inside
+    ``⟦0⟧``. The contrast words sit before that opener.
+    """
+    if start < 0:
+        return False
+    if start > 0 and tokenized[start - 1] == "⟦":
+        start -= 1
+    return _CONTRAST_BEFORE_NAME.search(tokenized[:start]) is not None
+
+
 # --------------------------------------------------------------- extraction
 
 
@@ -332,13 +361,17 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
             claims.append(proposal)
 
     # "X is a co-founder of Y" / "X and Z are co-founders of Y"
+    # "X, not Z, is a co-founder of Y" / "X rather than Z is a co-founder of Y"
     copular = re.compile(
-        rf"{_e('s1')}(?:\s*,?\s*(?:and|&)\s*{_e('s2')})?\s+(?P<between>(?:(?:also|still|currently|now|officially)\s+)?){_COPULA}\s+"
+        rf"{_e('s1')}(?:\s*,?\s*(?:and|&)\s*{_e('s2')})?{_SET_ASIDE}\s+"
+        rf"(?P<between>(?:(?:also|still|currently|now|officially)\s+)?){_COPULA}\s+"
         rf"{_DETERMINER}{_MODIFIER}{_ROLE}\s+{_PREP}\s+(?:the\s+)?{_e('o')}",
         re.IGNORECASE,
     )
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
+            continue
+        if _name_is_set_aside(tokenized, match.start("s1")):
             continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
@@ -347,13 +380,22 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
                  match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "")
 
     # "X, co-founder of Y," — the appositive must close.
+    # "X, not Z, co-founder of Y," still names X.
     appositive = re.compile(
-        rf"{_e('s1')}\s*,\s+{_DETERMINER}{_MODIFIER}{_ROLE}\s+{_PREP}\s+(?:the\s+)?{_e('o')}\s*(?:[,.;:)]|$)",
+        rf"{_e('s1')}\s*,\s+"
+        rf"(?:(?:not|rather\s+than|instead\s+of|unlike)\s+{_e('x1')}"
+        rf"(?:\s*,?\s*(?:and|&)\s*{_e('x2')})?\s*,\s+)?"
+        rf"{_DETERMINER}{_MODIFIER}{_ROLE}\s+{_PREP}\s+(?:the\s+)?{_e('o')}\s*(?:[,.;:)]|$)",
         re.IGNORECASE,
     )
     for match in appositive.finditer(tokenized):
+        if _name_is_set_aside(tokenized, match.start("s1")):
+            continue
+        modifier = match.group("mod") or ""
+        if _COPULAR_MODIFIER.search(modifier):
+            continue
         emit(by_token[int(match.group("s1"))], by_token[int(match.group("o"))],
-             match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "")
+             match.group("role"), match.group("prep"), RULE_APPOSITIVE, modifier)
 
     # "Y co-founders X and Z" / "Y's founders, X and Z" / "Y CEO X"
     prefix = re.compile(
@@ -363,7 +405,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     )
     for match in prefix.finditer(tokenized):
         for group in ("s1", "s2"):
-            if match.group(group) is None:
+            if match.group(group) is None or _name_is_set_aside(tokenized, match.start(group)):
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
                  match.group("role"), "of", RULE_ORG_PREFIX)
@@ -376,7 +418,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     )
     for match in founders_of.finditer(tokenized):
         for group in ("s1", "s2"):
-            if match.group(group) is None:
+            if match.group(group) is None or _name_is_set_aside(tokenized, match.start(group)):
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
                  match.group("role"), "of", RULE_FOUNDERS_OF)
@@ -385,11 +427,13 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     # responsible is not a responsibility, and task lists are the assignment
     # layer's job, not this one's.
     responsible = re.compile(
-        rf"{_e('s1')}\s+(?:is|remains)\s+(?:solely\s+|primarily\s+|directly\s+)?responsible\s+for\s+"
+        rf"{_e('s1')}{_SET_ASIDE}\s+(?:is|remains)\s+(?:solely\s+|primarily\s+|directly\s+)?responsible\s+for\s+"
         rf"(?P<value>[^.;:!?⟦⟧]{{3,120}}?)\s*(?:[.;:!]|$)",
         re.IGNORECASE,
     )
     for match in responsible.finditer(tokenized):
+        if _name_is_set_aside(tokenized, match.start("s1")):
+            continue
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):

@@ -400,6 +400,80 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_contrast_records_the_named_person_and_not_the_one_set_aside(self):
+        daniel = [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)]
+        frank = [(PERSON_FRANK, "cofounder_of", COMPANY_GANG)]
+        both = [
+            (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+            (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+        ]
+        cases = {
+            "Daniel Hirunrusme, not Frank Godchaux, is a co-founder of GANG.": daniel,
+            "Daniel Hirunrusme, not Frank, is a co-founder of GANG.": daniel,
+            "Frank Godchaux, not Daniel Hirunrusme, is a co-founder of GANG.": frank,
+            "Frank Godchaux, not Daniel Hirunrusme, remains a co-founder of GANG.": frank,
+            "Frank Godchaux, not Daniel Hirunrusme, was a co-founder of GANG.": frank,
+            "Frank Godchaux, and not Daniel Hirunrusme, is a co-founder of GANG.": frank,
+            "Frank Godchaux, but not Daniel Hirunrusme, is a co-founder of GANG.": frank,
+            "Frank Godchaux but not Daniel Hirunrusme is a co-founder of GANG.": frank,
+            "Frank Godchaux rather than Daniel Hirunrusme is a co-founder of GANG.": frank,
+            "Frank rather than Daniel is a co-founder of GANG.": frank,
+            "Frank Godchaux, rather than Daniel Hirunrusme, is a co-founder of GANG.": frank,
+            "Frank Godchaux instead of Daniel Hirunrusme is a co-founder of GANG.": frank,
+            "Frank Godchaux, instead of Daniel Hirunrusme, is a co-founder of GANG.": frank,
+            "Frank Godchaux unlike Daniel Hirunrusme is a co-founder of GANG.": frank,
+            "Frank Godchaux, unlike Daniel Hirunrusme, is a co-founder of GANG.": frank,
+            "Daniel Hirunrusme, not Frank Godchaux, co-founder of GANG, signed.": daniel,
+            "Daniel Hirunrusme, rather than Frank Godchaux, co-founder of GANG, signed.": daniel,
+            "Frank Godchaux, not Daniel Hirunrusme, is CEO of GANG.": [
+                (PERSON_FRANK, "works_for", COMPANY_GANG)
+            ],
+            "Frank Godchaux, not Daniel Hirunrusme, is an advisor to GANG.": [
+                (PERSON_FRANK, "advisor_to", COMPANY_GANG)
+            ],
+            "Frank Godchaux, not Daniel Hirunrusme, is a vendor for GANG.": [
+                (PERSON_FRANK, "vendor_for", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme rather than Frank Godchaux serves as CEO of GANG.": [
+                (PERSON_DANIEL, "works_for", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme and Dana Reyes, not Frank Godchaux, are co-founders of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANA, "cofounder_of", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme, not Frank Godchaux and Dana Reyes, is a co-founder of GANG.": daniel,
+            "Not Frank Godchaux but Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Daniel Hirunrusme is a co-founder of GANG, not Frank Godchaux.": daniel,
+            "Daniel Hirunrusme is a co-founder of GANG rather than a vendor.": daniel,
+            "Daniel Hirunrusme is a co-founder of GANG, not unlike Frank Godchaux.": daniel,
+            "Unlike Frank Godchaux, Daniel Hirunrusme is a co-founder of GANG.": daniel,
+            "Daniel Hirunrusme and Frank Godchaux are co-founders of GANG.": both,
+            "Daniel Hirunrusme, co-founder of GANG, signed the letter.": daniel,
+            "Daniel Hirunrusme is a technical co-founder of GANG.": daniel,
+            "Frank Godchaux, not Daniel Hirunrusme, is a technical co-founder of GANG.": frank,
+            "Frank Godchaux not Daniel Hirunrusme is a co-founder of GANG.": frank,
+        }
+        excluded = [
+            "Not Frank Godchaux, co-founder of GANG, signed.",
+            "Rather than Frank Godchaux, co-founder of GANG, the letter went out.",
+            "Whether or not Daniel Hirunrusme is a co-founder of GANG is unclear.",
+        ]
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+        for body in excluded:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+        (duty,) = self.claims("Daniel Hirunrusme rather than Frank Godchaux is responsible for intake.")
+        self.assertEqual(duty.subject_entity_id, PERSON_DANIEL)
+        self.assertEqual(duty.predicate, "responsible_for")
+        self.assertEqual(duty.object_value, "intake")
+        (kept,) = self.claims("Daniel Hirunrusme is responsible for intake or shipping.")
+        self.assertEqual(kept.object_value, "intake or shipping")
+        (hedge,) = self.claims("Frank Godchaux is a co-founder of GANG, or so they say.")
+        self.assertEqual(hedge.subject_entity_id, PERSON_FRANK)
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")

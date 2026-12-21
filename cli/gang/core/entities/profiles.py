@@ -70,7 +70,7 @@ from .store import EntityStore
 #: Bumped whenever the builder's output could change for unchanged evidence.
 #: Stored with every row, so a code change invalidates cached profiles exactly
 #: the way changed evidence does.
-PROFILE_BUILDER_VERSION = 2
+PROFILE_BUILDER_VERSION = 3
 
 PROFILE_PAYLOAD_VERSION = 1
 
@@ -146,6 +146,18 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _COPULA = (
     r"(?:is|was|are|were|serves\s+as|served\s+as|acts\s+as|acted\s+as|"
     r"works\s+as|worked\s+as|joined\s+as|remains|became)"
+)
+
+#: A named person the sentence sets aside. "Frank rather than Daniel is a
+#: co-founder" identifies Frank, and the name immediately before the verb is
+#: Daniel. Quoted as Daniel, that sentence would put him in a role it denies.
+_EXCLUSION = r"(?:not|rather\s+than|instead\s+of|unlike)"
+_SET_ASIDE_BEFORE_COPULA = (
+    rf"(?:\s*,?\s*(?:(?:and|but)\s+)?{_EXCLUSION}\s+[^,.?!]{{1,80}}?,?)?"
+)
+_CONTRAST_BEFORE_NAME = re.compile(
+    rf"(?:^|[\s,;:(])(?:(?:and|but)\s+)?{_EXCLUSION}\s*$",
+    re.IGNORECASE,
 )
 
 #: Nouns that name a role, an affiliation, or a family relationship. Required
@@ -803,24 +815,30 @@ def _identity_sentences(body: str, forms: Sequence[str], entity_type: str) -> Li
 def _identity_complement(sentence: str, form: str, entity_type: str) -> Optional[str]:
     """The complement of an identity clause about ``form``, if there is one.
 
-    The name has to sit immediately before the verb. A proximity window would
-    read "Dana is the certification owner" as a statement about Frank for
-    standing in the same sentence, which is the attribution error that puts
-    people in jobs they do not hold.
+    The name has to sit immediately before the verb, or before a named
+    person the sentence sets aside. A proximity window would read "Dana is
+    the certification owner" as a statement about Frank for standing in the
+    same sentence, which is the attribution error that puts people in jobs
+    they do not hold.
     """
     anchor = rf"(?<![\w'’-]){re.escape(form)}(?![\w'’-])"
 
     copular = re.search(
-        rf"{anchor}\s+{_COPULA}\s+(?P<complement>[^.?!]{{1,180}})", sentence, re.IGNORECASE
+        rf"{anchor}{_SET_ASIDE_BEFORE_COPULA}\s+{_COPULA}\s+(?P<complement>[^.?!]{{1,180}})",
+        sentence,
+        re.IGNORECASE,
     )
     appositive = re.search(
-        rf"{anchor}\s*,\s*(?P<complement>(?:our|the|a|an)?\s*[^,.?!]{{1,140}}),",
+        rf"{anchor}\s*,\s*(?:{_EXCLUSION}\s+[^,.?!]{{1,80}},\s*)?"
+        rf"(?P<complement>(?:our|the|a|an)?\s*[^,.?!]{{1,140}}),",
         sentence,
         re.IGNORECASE,
     )
 
     for match in (copular, appositive):
         if match is None:
+            continue
+        if _CONTRAST_BEFORE_NAME.search(sentence[: match.start()]):
             continue
         complement = match.group("complement").strip()
         if not complement:
