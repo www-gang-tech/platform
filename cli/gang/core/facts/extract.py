@@ -84,6 +84,21 @@ _BLOCKING_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: Hedges and in-progress wording around a role. Kept off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty:
+#: "responsible for the likely delay" and "responsible for becoming certified"
+#: are still duties.
+_ROLE_HEDGE = re.compile(
+    r"\b(?:hardly|barely|scarcely|likely|unlikely|probably|perhaps|maybe|"
+    r"possibly|almost|nearly|becoming)\b",
+    re.IGNORECASE,
+)
+_HEDGE_BEFORE = re.compile(
+    r"\b(?:hardly|barely|scarcely|likely|unlikely|probably|perhaps|maybe|"
+    r"possibly|almost|nearly|becoming)\s*,?\s*$",
+    re.IGNORECASE,
+)
+
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
@@ -321,8 +336,19 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     excerpt = display_text(sentence)
     claims: List[ClaimProposal] = []
 
-    def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+    def emit(
+        subject: Mention,
+        target: Mention,
+        role_text: str,
+        prep: str,
+        rule: str,
+        modifier: str = "",
+        *,
+        before: str = "",
+    ) -> None:
+        if modifier and (_BLOCKING_QUALIFIER.search(modifier) or _ROLE_HEDGE.search(modifier)):
+            return
+        if before and _HEDGE_BEFORE.search(before):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -340,11 +366,17 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        if _ROLE_HEDGE.search(match.group("between") or ""):
+            continue
+        # The named-group offset sits on the digits inside the placeholder,
+        # so the hedge check uses the match start, which is the opener.
+        before = tokenized[: match.start()]
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "")
+                 match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "",
+                 before=before)
 
     # "X, co-founder of Y," — the appositive must close.
     appositive = re.compile(
@@ -353,7 +385,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     )
     for match in appositive.finditer(tokenized):
         emit(by_token[int(match.group("s1"))], by_token[int(match.group("o"))],
-             match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "")
+             match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "",
+             before=tokenized[: match.start()])
 
     # "Y co-founders X and Z" / "Y's founders, X and Z" / "Y CEO X"
     prefix = re.compile(
@@ -362,11 +395,12 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        before = tokenized[: match.start("role")]
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), "of", RULE_ORG_PREFIX)
+                 match.group("role"), "of", RULE_ORG_PREFIX, before=before)
 
     # "the co-founders of Y, X and Z"
     founders_of = re.compile(
@@ -375,11 +409,12 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        before = tokenized[: match.start("role")]
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), "of", RULE_FOUNDERS_OF)
+                 match.group("role"), "of", RULE_FOUNDERS_OF, before=before)
 
     # "X is responsible for <stated thing>." Present tense only; a plan to be
     # responsible is not a responsibility, and task lists are the assignment

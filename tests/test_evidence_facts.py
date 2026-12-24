@@ -400,6 +400,62 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_hedged_or_in_progress_role_produces_nothing(self):
+        bodies = [
+            "Daniel Hirunrusme is hardly a co-founder of GANG.",
+            "Daniel Hirunrusme is likely a co-founder of GANG.",
+            "Daniel Hirunrusme is becoming a co-founder of GANG.",
+            "Daniel Hirunrusme is perhaps a co-founder of GANG.",
+            "Daniel Hirunrusme is probably a CEO of GANG.",
+            "Daniel Hirunrusme is almost an advisor to GANG.",
+            "Daniel Hirunrusme is a likely co-founder of GANG.",
+            "Daniel Hirunrusme, likely a co-founder of GANG, signed.",
+            "Daniel Hirunrusme, becoming a co-founder of GANG, signed.",
+            "Likely Daniel Hirunrusme is a co-founder of GANG.",
+            "Likely, Daniel Hirunrusme is a co-founder of GANG.",
+            "The likely co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
+            "The becoming co-founders of GANG, Daniel Hirunrusme, met.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
+    def test_a_hedge_does_not_block_a_stated_role_or_duty(self):
+        kept = {
+            "Daniel Hirunrusme is a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is still a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is currently a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is a technical co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Daniel Hirunrusme is a notable co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "The co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+        }
+        for body, expected in kept.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+        duties = [
+            "Daniel Hirunrusme is responsible for the likely delay.",
+            "Daniel Hirunrusme is responsible for becoming certified.",
+            "Daniel Hirunrusme is responsible for the almost finished carton.",
+        ]
+        for body in duties:
+            with self.subTest(body=body):
+                (claim,) = self.claims(body)
+                self.assertEqual(claim.predicate, "responsible_for")
+                self.assertEqual(claim.subject_entity_id, PERSON_DANIEL)
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")
