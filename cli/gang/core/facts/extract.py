@@ -12,7 +12,9 @@ Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
 the grammatical slot the pattern names, with nothing but the pattern between
-it and the role.
+it and the role. A copular role already names its subject. The name after
+"Daniel is a co-founder of GANG," is the next clause, not a founder list.
+A participial "being a co-founder of GANG, Daniel" is the same shape.
 
 How it works: known entity names, aliases, and addresses in a sentence are
 replaced by placeholder tokens, and a small set of patterns runs over the
@@ -115,6 +117,24 @@ _ROLE_TERMS: Tuple[Tuple[str, str], ...] = (
 
 _ROLE = "(?P<role>" + "|".join(pattern for _, pattern in _ROLE_TERMS) + ")"
 _PREP = r"(?P<prep>of|at|for|to|with)"
+
+#: A known subject already holds this role ("Daniel is a co-founder of GANG,"
+#: or "Daniel and Dana are co-founders of GANG,"). The founders-list pattern
+#: would otherwise read the next name as a member. "He is a co-founder of
+#: GANG, Frank" has no known subject, so that list still records Frank.
+_COPULAR_ROLE_HEAD = re.compile(
+    rf"{_e('head')}(?:\s*,?\s*(?:and|&)\s*{_e('partner')})?"
+    rf"\s+(?:(?:also|still|currently|now|officially)\s+)?(?:{_COPULA}|isn't|wasn't|aren't|weren't)"
+    rf"\s+(?:not\s+)?{_DETERMINER}(?:[A-Za-z][\w-]*\s+){{0,2}}$",
+    re.IGNORECASE,
+)
+
+#: "being a co-founder of GANG, Daniel left" names the next clause's subject,
+#: not a founder list. "Far from being" and "not being" are the same shape.
+_PARTICIPIAL_ROLE_HEAD = re.compile(
+    rf"\bbeing\s+(?:not\s+)?{_DETERMINER}(?:[A-Za-z][\w-]*\s+){{0,2}}$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -368,13 +388,17 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
                  match.group("role"), "of", RULE_ORG_PREFIX)
 
-    # "the co-founders of Y, X and Z"
+    # "the co-founders of Y, X and Z". A copular or participial role already
+    # named its subject; the next name is another clause, not a list member.
     founders_of = re.compile(
         rf"\b(?P<role>co-?\s?founders?|founders?)\s+of\s+{_e('o')}\s*,?\s+{_e('s1')}"
         rf"(?:\s*,?\s*(?:and|&)\s+{_e('s2')})?",
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        before = tokenized[: match.start()]
+        if _COPULAR_ROLE_HEAD.search(before) or _PARTICIPIAL_ROLE_HEAD.search(before):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
