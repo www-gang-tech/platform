@@ -565,6 +565,35 @@ class RebuildTests(ProfileTestCase):
         self.assertTrue(profile.role_evidence)
         self.assertIn("outside counsel", " ".join(item.quote for item in profile.statements))
 
+    def test_an_opinion_sentence_is_not_quoted_as_identity(self):
+        seeded = self.seed()
+        write_markdown(
+            self.home / "vault/documents/opinion-note.md",
+            {
+                "id": "01a0be00-0000-7000-a000-00000000b031",
+                "type": "knowledge",
+                "source_type": "drive-file",
+                "title": "Opinion note",
+                "visibility": "private",
+                "status": "active",
+                "created": "2026-09-21",
+                "updated": "2026-09-21",
+            },
+            "I think Dana Reyes is a co-founder of GANG.\n"
+            "Dana Reyes is considered a co-founder of GANG.\n"
+            "Apparently, Dana Reyes is a co-founder of GANG.\n",
+        )
+        self.entities().add_mention(
+            "01a0be00-0000-7000-a000-00000000b031", seeded["dana"].id, excerpt="Dana Reyes"
+        )
+        self.build_index()
+
+        profile = self.profiles().profile(seeded["dana"].id)
+        quoted = " ".join(item.quote for item in profile.statements if item.kind == "statement")
+
+        self.assertNotIn("co-founder", quoted)
+        self.assertFalse(profile.role_evidence)
+
     def test_a_builder_version_bump_invalidates_the_cache(self):
         seeded = self.seed()
         self.profiles().build_all()

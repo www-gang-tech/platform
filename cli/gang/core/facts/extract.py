@@ -84,6 +84,73 @@ _BLOCKING_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: Opinion and belief frames around a role. Kept off ``_BLOCKING_QUALIFIER``
+#: because that list also scans a stated duty: "responsible for what I think"
+#: and "responsible for the considered review" are still duties.
+#: A comma after a verb closes the frame ("Before I think, Daniel is"), while
+#: a sentence adverb may keep the comma ("Apparently, Daniel is").
+_OPINION_BEFORE = re.compile(
+    r"(?:"
+    r"\bin\s+(?:my|our|their)\s+opinion|"
+    r"\b(?:apparently|supposedly|presumably|arguably)|"
+    r"\bas\s+far\s+as\s+(?:i|we)\s+know|"
+    r"\bto\s+(?:my|our)\s+knowledge"
+    r")\s*,?\s*$",
+    re.IGNORECASE,
+)
+_OPINION_VERB_BEFORE = re.compile(
+    r"(?:"
+    r"(?:^|[^\w])(?:i|we|they)\s+(?:think|believe)(?:\s+that)?|"
+    r"\b(?:thinks|believes)(?:\s+that)?|"
+    r"\bit\s+(?:seems|appears)(?:\s+that)?|"
+    r"\bit\s+looks\s+like|"
+    r"\brumor\s+has\s+it(?:\s+that)?|"
+    r"\bword\s+is(?:\s+that)?|"
+    r"\bit\s+is\s+(?:believed|thought|rumou?red)\s+that"
+    r")\s*$",
+    re.IGNORECASE,
+)
+_OPINION_MODIFIER = re.compile(
+    r"\b(?:considered|deemed|self-proclaimed|self-described)\b",
+    re.IGNORECASE,
+)
+_OPINION_AFTER = re.compile(
+    r"^\s*,\s*(?:(?:i|we|they)\s+(?:think|believe)|apparently|supposedly|presumably|arguably)\b",
+    re.IGNORECASE,
+)
+_OPINION_TAIL = re.compile(
+    r",\s*(?:(?:i|we|they)\s+(?:think|believe)|apparently|supposedly|presumably|arguably)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+_OPINION_OPEN = re.compile(
+    r"(?:"
+    r"(?:^|[^\w])(?:i|we|they)\s+(?:think|believe)(?:\s+that)?|"
+    r"\b(?:thinks|believes)(?:\s+that)?|"
+    r"\bit\s+(?:seems|appears)(?:\s+that)?|"
+    r"\bit\s+looks\s+like|"
+    r"\brumor\s+has\s+it(?:\s+that)?|"
+    r"\bword\s+is(?:\s+that)?|"
+    r"\bit\s+is\s+(?:believed|thought|rumou?red)\s+that|"
+    r"\bin\s+(?:my|our|their)\s+opinion|"
+    r"\b(?:apparently|supposedly|presumably|arguably)|"
+    r"\bas\s+far\s+as\s+(?:i|we)\s+know|"
+    r"\bto\s+(?:my|our)\s+knowledge"
+    r")",
+    re.IGNORECASE,
+)
+_OPINION_VERB_OPEN = re.compile(
+    r"(?:"
+    r"(?:^|[^\w])(?:i|we|they)\s+(?:think|believe)(?:\s+that)?|"
+    r"\b(?:thinks|believes)(?:\s+that)?|"
+    r"\bit\s+(?:seems|appears)(?:\s+that)?|"
+    r"\bit\s+looks\s+like|"
+    r"\brumor\s+has\s+it(?:\s+that)?|"
+    r"\bword\s+is(?:\s+that)?|"
+    r"\bit\s+is\s+(?:believed|thought|rumou?red)\s+that"
+    r")",
+    re.IGNORECASE,
+)
+
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
@@ -321,8 +388,20 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     excerpt = display_text(sentence)
     claims: List[ClaimProposal] = []
 
-    def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+    def emit(
+        subject: Mention,
+        target: Mention,
+        role_text: str,
+        prep: str,
+        rule: str,
+        modifier: str = "",
+        *,
+        before: str = "",
+        after: str = "",
+    ) -> None:
+        if modifier and (_BLOCKING_QUALIFIER.search(modifier) or _OPINION_MODIFIER.search(modifier)):
+            return
+        if _opinion_governs(before) or _OPINION_AFTER.search(after or "") or _OPINION_TAIL.search(excerpt):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -340,11 +419,16 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        if _OPINION_MODIFIER.search(match.group("between") or ""):
+            continue
+        before = tokenized[: match.start()]
+        after = tokenized[match.end() :]
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "")
+                 match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "",
+                 before=before, after=after)
 
     # "X, co-founder of Y," — the appositive must close.
     appositive = re.compile(
@@ -353,7 +437,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     )
     for match in appositive.finditer(tokenized):
         emit(by_token[int(match.group("s1"))], by_token[int(match.group("o"))],
-             match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "")
+             match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "",
+             before=tokenized[: match.start()], after=tokenized[match.end() :])
 
     # "Y co-founders X and Z" / "Y's founders, X and Z" / "Y CEO X"
     prefix = re.compile(
@@ -362,11 +447,13 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        before = tokenized[: match.start("role")]
+        after = tokenized[match.end() :]
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), "of", RULE_ORG_PREFIX)
+                 match.group("role"), "of", RULE_ORG_PREFIX, before=before, after=after)
 
     # "the co-founders of Y, X and Z"
     founders_of = re.compile(
@@ -375,11 +462,15 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        before = tokenized[: match.start("role")]
+        after = tokenized[match.end() :]
+        if _OPINION_MODIFIER.search(before[-40:]):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), "of", RULE_FOUNDERS_OF)
+                 match.group("role"), "of", RULE_FOUNDERS_OF, before=before, after=after)
 
     # "X is responsible for <stated thing>." Present tense only; a plan to be
     # responsible is not a responsibility, and task lists are the assignment
@@ -393,6 +484,12 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):
+            continue
+        if (
+            _opinion_governs(tokenized[: match.start()])
+            or _OPINION_AFTER.search(tokenized[match.end() :])
+            or _OPINION_TAIL.search(excerpt)
+        ):
             continue
         proposal = _proposal(document_id, subject, RESPONSIBLE_FOR, excerpt, RULE_RESPONSIBLE, value=value)
         if proposal is not None:
@@ -523,6 +620,32 @@ def _role_family(role_text: str) -> Optional[str]:
         if re.fullmatch(pattern, role_text, re.IGNORECASE):
             return family
     return None
+
+
+def _opinion_governs(before: str) -> bool:
+    """Whether an opinion or belief frame still governs the following role.
+
+    Verb frames do not survive a comma: "Before I think, Daniel is" states the
+    role. Adverbs and opinion phrases may keep the comma: "Apparently, Daniel
+    is" and "In my opinion, Daniel is" do not. A frame earlier in the prefix
+    still governs a founder list: "I think the co-founders of GANG, Daniel".
+    """
+    text = before or ""
+    if _OPINION_VERB_BEFORE.search(text) or _OPINION_BEFORE.search(text):
+        return True
+    last = None
+    for match in _OPINION_OPEN.finditer(text):
+        last = match
+    if last is None:
+        return False
+    rest = text[last.end() :]
+    verb = bool(_OPINION_VERB_OPEN.search(last.group(0)))
+    stripped = rest.lstrip()
+    if verb and stripped.startswith(","):
+        return False
+    if not verb:
+        stripped = stripped[1:].lstrip() if stripped.startswith(",") else stripped
+    return "," not in stripped and ";" not in stripped
 
 
 def _tokenize(sentence: str, mentions: Sequence[Mention]) -> Tuple[str, Dict[int, Mention]]:

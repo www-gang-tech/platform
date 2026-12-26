@@ -70,7 +70,7 @@ from .store import EntityStore
 #: Bumped whenever the builder's output could change for unchanged evidence.
 #: Stored with every row, so a code change invalidates cached profiles exactly
 #: the way changed evidence does.
-PROFILE_BUILDER_VERSION = 2
+PROFILE_BUILDER_VERSION = 3
 
 PROFILE_PAYLOAD_VERSION = 1
 
@@ -146,6 +146,34 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _COPULA = (
     r"(?:is|was|are|were|serves\s+as|served\s+as|acts\s+as|acted\s+as|"
     r"works\s+as|worked\s+as|joined\s+as|remains|became)"
+)
+
+#: Opinion and belief frames are not identity statements. A comma after a
+#: verb closes the frame; a sentence adverb may keep it.
+_OPINION_BEFORE = re.compile(
+    r"(?:"
+    r"\bin\s+(?:my|our|their)\s+opinion|"
+    r"\b(?:apparently|supposedly|presumably|arguably)|"
+    r"\bas\s+far\s+as\s+(?:i|we)\s+know|"
+    r"\bto\s+(?:my|our)\s+knowledge"
+    r")\s*,?\s*$",
+    re.IGNORECASE,
+)
+_OPINION_VERB_BEFORE = re.compile(
+    r"(?:"
+    r"(?:^|[^\w])(?:i|we|they)\s+(?:think|believe)(?:\s+that)?|"
+    r"\b(?:thinks|believes)(?:\s+that)?|"
+    r"\bit\s+(?:seems|appears)(?:\s+that)?|"
+    r"\bit\s+looks\s+like|"
+    r"\brumor\s+has\s+it(?:\s+that)?|"
+    r"\bword\s+is(?:\s+that)?|"
+    r"\bit\s+is\s+(?:believed|thought|rumou?red)\s+that"
+    r")\s*$",
+    re.IGNORECASE,
+)
+_OPINION_COMPLEMENT = re.compile(
+    r"\b(?:considered|deemed|self-proclaimed|self-described)\b",
+    re.IGNORECASE,
 )
 
 #: Nouns that name a role, an affiliation, or a family relationship. Required
@@ -795,9 +823,37 @@ def _identity_sentences(body: str, forms: Sequence[str], entity_type: str) -> Li
             complement = _identity_complement(sentence, form, entity_type)
             if complement is None:
                 continue
+            if _opinion_identifies(sentence, form, complement):
+                continue
             found.append(_short(sentence, MAX_QUOTE))
             break
     return found
+
+
+def _opinion_governs(before: str) -> bool:
+    text = before or ""
+    if _OPINION_VERB_BEFORE.search(text):
+        return True
+    return bool(_OPINION_BEFORE.search(text))
+
+
+def _opinion_identifies(sentence: str, form: str, complement: str) -> bool:
+    """Whether the sentence only opines that ``form`` holds the role."""
+    if _OPINION_COMPLEMENT.search(complement or ""):
+        return True
+    anchor = rf"(?<![\w'’-]){re.escape(form)}(?![\w'’-])"
+    match = re.search(anchor, sentence, re.IGNORECASE)
+    if match is None:
+        return False
+    if _opinion_governs(sentence[: match.start()]):
+        return True
+    return bool(
+        re.search(
+            r",\s*(?:(?:i|we|they)\s+(?:think|believe)|apparently|supposedly|presumably|arguably)\s*[.!]?\s*$",
+            sentence,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _identity_complement(sentence: str, form: str, entity_type: str) -> Optional[str]:
