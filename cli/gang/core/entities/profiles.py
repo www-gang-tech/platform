@@ -70,7 +70,7 @@ from .store import EntityStore
 #: Bumped whenever the builder's output could change for unchanged evidence.
 #: Stored with every row, so a code change invalidates cached profiles exactly
 #: the way changed evidence does.
-PROFILE_BUILDER_VERSION = 2
+PROFILE_BUILDER_VERSION = 3
 
 PROFILE_PAYLOAD_VERSION = 1
 
@@ -146,6 +146,35 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _COPULA = (
     r"(?:is|was|are|were|serves\s+as|served\s+as|acts\s+as|acted\s+as|"
     r"works\s+as|worked\s+as|joined\s+as|remains|became)"
+)
+
+#: Doubt and denied-claim frames are not identity statements. A comma after a
+#: verb closes the frame.
+_DOUBT_OPEN = re.compile(
+    r"(?:"
+    r"(?:^|[^\w])(?:i|we|they)\s+doubt(?:s|ed)?(?:\s+that)?|"
+    r"\b(?:doubts|doubted)(?:\s+that)?|"
+    r"\bno\s+(?:evidence|proof)\s+that|"
+    r"\bnothing\s+suggests(?:\s+that)?|"
+    r"\b(?:does|do|did)\s+not\s+(?:follow|mean)(?:\s+that)?|"
+    r"\bit\s+is\s+(?:disputed|unclear|unconfirmed)\s+that|"
+    r"\b(?:reject|rejects|rejected)\s+the\s+(?:claim|idea|rumou?r|notion)\s+that|"
+    r"\bfor\s+all\s+(?:i|we)\s+know"
+    r")",
+    re.IGNORECASE,
+)
+_DOUBT_VERB_OPEN = re.compile(
+    r"(?:"
+    r"(?:^|[^\w])(?:i|we|they)\s+doubt(?:s|ed)?(?:\s+that)?|"
+    r"\b(?:doubts|doubted)(?:\s+that)?|"
+    r"\bnothing\s+suggests(?:\s+that)?|"
+    r"\b(?:does|do|did)\s+not\s+(?:follow|mean)(?:\s+that)?"
+    r")",
+    re.IGNORECASE,
+)
+_DENIED_CLAIM_OPEN = re.compile(
+    r"\b(?:the\s+)?(?:claim|rumou?r|idea|assertion|statement|report|belief|notion|suggestion)\s+that\b",
+    re.IGNORECASE,
 )
 
 #: Nouns that name a role, an affiliation, or a family relationship. Required
@@ -795,9 +824,48 @@ def _identity_sentences(body: str, forms: Sequence[str], entity_type: str) -> Li
             complement = _identity_complement(sentence, form, entity_type)
             if complement is None:
                 continue
+            if _doubt_identifies(sentence, form):
+                continue
             found.append(_short(sentence, MAX_QUOTE))
             break
     return found
+
+
+def _frame_governs(before: str, opener: "re.Pattern[str]", verb_opener: "re.Pattern[str]") -> bool:
+    text = before or ""
+    last = None
+    for match in opener.finditer(text):
+        last = match
+    if last is None:
+        return False
+    rest = text[last.end() :]
+    verb = bool(verb_opener.search(last.group(0)))
+    stripped = rest.lstrip()
+    if verb and stripped.startswith(","):
+        return False
+    if not verb:
+        stripped = stripped[1:].lstrip() if stripped.startswith(",") else stripped
+    return "," not in stripped and ";" not in stripped
+
+
+def _doubt_identifies(sentence: str, form: str) -> bool:
+    """Whether the sentence only doubts or denies that ``form`` holds the role."""
+    anchor = rf"(?<![\w'’-]){re.escape(form)}(?![\w'’-])"
+    match = re.search(anchor, sentence, re.IGNORECASE)
+    if match is None:
+        return False
+    # An appositive still names the role even inside a doubted event:
+    # "I doubt Daniel, co-founder of GANG, signed."
+    if re.search(
+        rf"{anchor}\s*,\s*(?:(?:our|the|a|an)\s+)?[^,.?!]{{1,140}},",
+        sentence,
+        re.IGNORECASE,
+    ):
+        return False
+    before = sentence[: match.start()]
+    return _frame_governs(before, _DOUBT_OPEN, _DOUBT_VERB_OPEN) or _frame_governs(
+        before, _DENIED_CLAIM_OPEN, _DENIED_CLAIM_OPEN
+    )
 
 
 def _identity_complement(sentence: str, form: str, entity_type: str) -> Optional[str]:

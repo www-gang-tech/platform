@@ -395,10 +395,72 @@ class RelationExtractionTests(unittest.TestCase):
             "Is Daniel Hirunrusme a co-founder of GANG?",
             "Daniel Hirunrusme is a co-founder of GANG-Tech.",
             "Daniel Hirunrusme, co-founder of Gang Tech, LLC, signed.",
+            "I doubt that Daniel Hirunrusme is a co-founder of GANG.",
+            "I doubt Daniel Hirunrusme is a co-founder of GANG.",
+            "Frank Godchaux doubts that Daniel Hirunrusme is a co-founder of GANG.",
+            "The claim that Daniel Hirunrusme is a co-founder of GANG is false.",
+            "The rumor that Daniel Hirunrusme is a co-founder of GANG is false.",
+            "The idea that Daniel Hirunrusme is a co-founder of GANG is wrong.",
+            "There is no evidence that Daniel Hirunrusme is a co-founder of GANG.",
+            "There is no proof that Daniel Hirunrusme is a co-founder of GANG.",
+            "Nothing suggests that Daniel Hirunrusme is a co-founder of GANG.",
+            "It does not follow that Daniel Hirunrusme is a co-founder of GANG.",
+            "It does not mean that Daniel Hirunrusme is a co-founder of GANG.",
+            "This does not mean Daniel Hirunrusme is a co-founder of GANG.",
+            "It is disputed that Daniel Hirunrusme is a co-founder of GANG.",
+            "It is unclear that Daniel Hirunrusme is a co-founder of GANG.",
+            "It is unconfirmed that Daniel Hirunrusme is a co-founder of GANG.",
+            "We reject the claim that Daniel Hirunrusme is a co-founder of GANG.",
+            "For all I know, Daniel Hirunrusme is a co-founder of GANG.",
+            "I doubt Daniel Hirunrusme is responsible for certification.",
+            "The claim that Daniel Hirunrusme is responsible for certification is false.",
+            "I doubt the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.",
+            "The claim that the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed is false.",
         ]
         for body in bodies:
             with self.subTest(body=body):
                 self.assertClaims(body, [])
+
+    def test_a_doubt_or_denied_claim_does_not_hide_a_role_the_sentence_still_states(self):
+        kept = {
+            "Daniel Hirunrusme is a co-founder of GANG.": [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)],
+            "Daniel Hirunrusme is a technical co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "Before I doubt, Daniel Hirunrusme is a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "I doubt the carton ships, and Daniel Hirunrusme is a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "The fact that Daniel Hirunrusme is a co-founder of GANG is relevant.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "It is true that Daniel Hirunrusme is a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+            "The co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, signed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "I doubt Daniel Hirunrusme, co-founder of GANG, signed the letter.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG)
+            ],
+        }
+        for body, expected in kept.items():
+            with self.subTest(body=body):
+                self.assertClaims(body, expected)
+        duties = {
+            "Daniel Hirunrusme is responsible for certification.": "certification",
+            "Daniel Hirunrusme is responsible for what I doubt.": "what I doubt",
+            "Daniel Hirunrusme is responsible for the doubt review.": "the doubt review",
+            "Daniel Hirunrusme is responsible for the claim review.": "the claim review",
+        }
+        for body, value in duties.items():
+            with self.subTest(body=body):
+                (claim,) = self.claims(body)
+                self.assertEqual(claim.predicate, "responsible_for")
+                self.assertEqual(claim.object_value, value)
 
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")

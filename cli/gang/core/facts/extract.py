@@ -12,7 +12,9 @@ Everything else produces nothing. Being on a thread, in an attendee list, on
 a shared email domain, or in fifty meetings is presence, and presence has no
 path to a role here. There is no proximity window: the entity has to sit in
 the grammatical slot the pattern names, with nothing but the pattern between
-it and the role.
+it and the role. A clause the document only doubts ("I doubt Daniel is a
+co-founder") or reports as a claim it then denies ("the claim that Daniel is
+a co-founder is false") is not the document's own statement.
 
 How it works: known entity names, aliases, and addresses in a sentence are
 replaced by placeholder tokens, and a small set of patterns runs over the
@@ -81,6 +83,38 @@ _BLOCKING_QUALIFIER = re.compile(
     r"\b(?:not|never|no\s+longer|former(?:ly)?|ex|previous(?:ly)?|potential|prospective|"
     r"possible|proposed|future|would|could|might|may|should|wants?\s+to|hopes?\s+to|"
     r"plans?\s+to|to\s+be|if|interim|acting|candidate)\b",
+    re.IGNORECASE,
+)
+
+#: Doubt and denied-claim frames around a role. Kept off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty:
+#: "responsible for the doubt review" and "responsible for what I doubt"
+#: are still duties. A comma after a verb closes the frame
+#: ("Before I doubt, Daniel is").
+_DOUBT_OPEN = re.compile(
+    r"(?:"
+    r"(?:^|[^\w])(?:i|we|they)\s+doubt(?:s|ed)?(?:\s+that)?|"
+    r"\b(?:doubts|doubted)(?:\s+that)?|"
+    r"\bno\s+(?:evidence|proof)\s+that|"
+    r"\bnothing\s+suggests(?:\s+that)?|"
+    r"\b(?:does|do|did)\s+not\s+(?:follow|mean)(?:\s+that)?|"
+    r"\bit\s+is\s+(?:disputed|unclear|unconfirmed)\s+that|"
+    r"\b(?:reject|rejects|rejected)\s+the\s+(?:claim|idea|rumou?r|notion)\s+that|"
+    r"\bfor\s+all\s+(?:i|we)\s+know"
+    r")",
+    re.IGNORECASE,
+)
+_DOUBT_VERB_OPEN = re.compile(
+    r"(?:"
+    r"(?:^|[^\w])(?:i|we|they)\s+doubt(?:s|ed)?(?:\s+that)?|"
+    r"\b(?:doubts|doubted)(?:\s+that)?|"
+    r"\bnothing\s+suggests(?:\s+that)?|"
+    r"\b(?:does|do|did)\s+not\s+(?:follow|mean)(?:\s+that)?"
+    r")",
+    re.IGNORECASE,
+)
+_DENIED_CLAIM_OPEN = re.compile(
+    r"\b(?:the\s+)?(?:claim|rumou?r|idea|assertion|statement|report|belief|notion|suggestion)\s+that\b",
     re.IGNORECASE,
 )
 
@@ -321,8 +355,19 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     excerpt = display_text(sentence)
     claims: List[ClaimProposal] = []
 
-    def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
+    def emit(
+        subject: Mention,
+        target: Mention,
+        role_text: str,
+        prep: str,
+        rule: str,
+        modifier: str = "",
+        *,
+        before: str = "",
+    ) -> None:
         if modifier and _BLOCKING_QUALIFIER.search(modifier):
+            return
+        if _doubt_governs(before) or _denied_claim_governs(before):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -340,11 +385,13 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in copular.finditer(tokenized):
         if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
             continue
+        before = tokenized[: match.start()]
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "")
+                 match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "",
+                 before=before)
 
     # "X, co-founder of Y," — the appositive must close.
     appositive = re.compile(
@@ -362,11 +409,12 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        before = tokenized[: match.start("role")]
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), "of", RULE_ORG_PREFIX)
+                 match.group("role"), "of", RULE_ORG_PREFIX, before=before)
 
     # "the co-founders of Y, X and Z"
     founders_of = re.compile(
@@ -375,11 +423,12 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        before = tokenized[: match.start("role")]
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
-                 match.group("role"), "of", RULE_FOUNDERS_OF)
+                 match.group("role"), "of", RULE_FOUNDERS_OF, before=before)
 
     # "X is responsible for <stated thing>." Present tense only; a plan to be
     # responsible is not a responsibility, and task lists are the assignment
@@ -390,6 +439,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in responsible.finditer(tokenized):
+        if _doubt_governs(tokenized[: match.start()]) or _denied_claim_governs(tokenized[: match.start()]):
+            continue
         subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):
@@ -523,6 +574,37 @@ def _role_family(role_text: str) -> Optional[str]:
         if re.fullmatch(pattern, role_text, re.IGNORECASE):
             return family
     return None
+
+
+def _frame_governs(before: str, opener: "re.Pattern[str]", verb_opener: "re.Pattern[str]") -> bool:
+    """Whether a doubt or denied-claim frame still covers the following role.
+
+    A verb frame does not survive a comma: "Before I doubt, Daniel is" states
+    the role. A phrase such as "no evidence that" may keep going until a
+    comma or semicolon closes it.
+    """
+    text = before or ""
+    last = None
+    for match in opener.finditer(text):
+        last = match
+    if last is None:
+        return False
+    rest = text[last.end() :]
+    verb = bool(verb_opener.search(last.group(0)))
+    stripped = rest.lstrip()
+    if verb and stripped.startswith(","):
+        return False
+    if not verb:
+        stripped = stripped[1:].lstrip() if stripped.startswith(",") else stripped
+    return "," not in stripped and ";" not in stripped
+
+
+def _doubt_governs(before: str) -> bool:
+    return _frame_governs(before, _DOUBT_OPEN, _DOUBT_VERB_OPEN)
+
+
+def _denied_claim_governs(before: str) -> bool:
+    return _frame_governs(before, _DENIED_CLAIM_OPEN, _DENIED_CLAIM_OPEN)
 
 
 def _tokenize(sentence: str, mentions: Sequence[Mention]) -> Tuple[str, Dict[int, Mention]]:

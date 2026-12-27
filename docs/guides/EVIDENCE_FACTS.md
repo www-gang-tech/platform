@@ -66,6 +66,8 @@ the fact's `role`. It is never promoted into a different predicate.
 - appearing in fifty threads
 - "X said Y is a co-founder" (a misattribution)
 - a negated, former, potential, or conditional role
+- a doubted role ("I doubt Daniel is a co-founder")
+- a denied claim ("the claim that Daniel is a co-founder is false")
 - a question
 
 Entities are recognized only by unambiguous canonical names, aliases, and
