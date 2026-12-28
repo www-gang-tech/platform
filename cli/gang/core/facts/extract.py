@@ -5,6 +5,7 @@ Only statements the document makes outright produce a claim:
 * "Daniel Hirunrusme is a co-founder of GANG."
 * "GANG co-founders Daniel Hirunrusme and Frank Godchaux …"
 * "Daniel Hirunrusme, co-founder of GANG, …"
+* "Daniel Hirunrusme is still responsible for intake."
 * a signature block — name, ``Organization, Title``, and the person's own
   canonical address, in a message that address sent.
 
@@ -383,20 +384,33 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
 
     # "X is responsible for <stated thing>." Present tense only; a plan to be
     # responsible is not a responsibility, and task lists are the assignment
-    # layer's job, not this one's.
+    # layer's job, not this one's. Continuity adverbs already allowed on a
+    # role ("still", "currently") do not cancel a duty, and a shared subject
+    # states the same duty for each named person.
     responsible = re.compile(
-        rf"{_e('s1')}\s+(?:is|remains)\s+(?:solely\s+|primarily\s+|directly\s+)?responsible\s+for\s+"
+        rf"{_e('s1')}"
+        rf"(?:"
+        rf"(?:\s*,?\s*(?:and|&)\s*{_e('s2')})\s+(?:are|remain)"
+        rf"|"
+        rf"\s+(?:is|remains)"
+        rf")\s+"
+        rf"(?:(?:also|still|currently|now|officially)\s+)?"
+        rf"(?:solely\s+|primarily\s+|directly\s+)?"
+        rf"responsible\s+for\s+"
         rf"(?P<value>[^.;:!?⟦⟧]{{3,120}}?)\s*(?:[.;:!]|$)",
         re.IGNORECASE,
     )
     for match in responsible.finditer(tokenized):
-        subject = by_token[int(match.group("s1"))]
         value = match.group("value").strip().rstrip(",")
         if not value or _BLOCKING_QUALIFIER.search(value):
             continue
-        proposal = _proposal(document_id, subject, RESPONSIBLE_FOR, excerpt, RULE_RESPONSIBLE, value=value)
-        if proposal is not None:
-            claims.append(proposal)
+        for group in ("s1", "s2"):
+            if match.group(group) is None:
+                continue
+            subject = by_token[int(match.group(group))]
+            proposal = _proposal(document_id, subject, RESPONSIBLE_FOR, excerpt, RULE_RESPONSIBLE, value=value)
+            if proposal is not None:
+                claims.append(proposal)
     return claims
 
 
