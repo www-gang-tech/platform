@@ -400,6 +400,57 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_present_tense_duty_survives_a_continuity_adverb(self):
+        cases = {
+            "Daniel Hirunrusme is responsible for intake.": "intake",
+            "Daniel Hirunrusme remains responsible for intake.": "intake",
+            "Daniel Hirunrusme is still responsible for intake.": "intake",
+            "Daniel Hirunrusme is currently responsible for the retail packaging budget.": (
+                "the retail packaging budget"
+            ),
+            "Daniel Hirunrusme is now responsible for intake.": "intake",
+            "Daniel Hirunrusme is also responsible for intake.": "intake",
+            "Daniel Hirunrusme is officially responsible for intake.": "intake",
+            "Daniel Hirunrusme is still solely responsible for intake.": "intake",
+            "GANG is still responsible for the carton.": "the carton",
+        }
+        for body, duty in cases.items():
+            with self.subTest(body=body):
+                (claim,) = self.claims(body)
+                self.assertEqual(claim.predicate, "responsible_for")
+                self.assertEqual(claim.object_value, duty)
+                self.assertEqual(claim.rule, "responsible-for")
+
+    def test_a_shared_present_tense_duty_is_kept_for_each_person(self):
+        claims = self.claims("Daniel Hirunrusme and Frank Godchaux are responsible for intake.")
+        found = sorted((claim.subject_entity_id, claim.predicate, claim.object_value) for claim in claims)
+        self.assertEqual(
+            found,
+            [
+                (PERSON_DANIEL, "responsible_for", "intake"),
+                (PERSON_FRANK, "responsible_for", "intake"),
+            ],
+        )
+        still = self.claims("Daniel Hirunrusme and Frank Godchaux are still responsible for intake.")
+        self.assertEqual(
+            sorted((claim.subject_entity_id, claim.object_value) for claim in still),
+            [(PERSON_DANIEL, "intake"), (PERSON_FRANK, "intake")],
+        )
+
+    def test_a_duty_that_is_not_present_tense_still_produces_nothing(self):
+        bodies = [
+            "Daniel Hirunrusme is not responsible for intake.",
+            "Daniel Hirunrusme is still not responsible for intake.",
+            "Daniel Hirunrusme is not still responsible for intake.",
+            "Daniel Hirunrusme was still responsible for intake.",
+            "Daniel Hirunrusme will still be responsible for intake.",
+            "Daniel Hirunrusme may still be responsible for intake.",
+            "Daniel Hirunrusme is still responsible for not shipping late.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")
