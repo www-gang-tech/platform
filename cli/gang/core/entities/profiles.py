@@ -70,7 +70,7 @@ from .store import EntityStore
 #: Bumped whenever the builder's output could change for unchanged evidence.
 #: Stored with every row, so a code change invalidates cached profiles exactly
 #: the way changed evidence does.
-PROFILE_BUILDER_VERSION = 2
+PROFILE_BUILDER_VERSION = 3
 
 PROFILE_PAYLOAD_VERSION = 1
 
@@ -146,6 +146,23 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _COPULA = (
     r"(?:is|was|are|were|serves\s+as|served\s+as|acts\s+as|acted\s+as|"
     r"works\s+as|worked\s+as|joined\s+as|remains|became)"
+)
+
+#: A companion named beside the subject: "Daniel, along with Frank, is a
+#: co-founder". The first name is still the subject of the verb.
+_ADDITIVE_COMPANION = (
+    r"(?:\s*,)?\s+(?:along\s+with|together\s+with|as\s+well\s+as|and\s+also|plus|with)"
+    r"\s+[^,.?!]{1,80}?,?"
+)
+_ADDITIVE_APPOSITIVE = (
+    r"\s*,\s+(?:along\s+with|together\s+with|as\s+well\s+as|and\s+also|plus|with)"
+    r"\s+[^,.?!]{1,80}"
+)
+#: A denied or former role is not an identity statement. Without this, the
+#: companion path would quote "Daniel, along with Frank, is not a co-founder".
+_DENIED_COMPLEMENT = re.compile(
+    r"\b(?:not|never|no\s+longer|former(?:ly)?)\b",
+    re.IGNORECASE,
 )
 
 #: Nouns that name a role, an affiliation, or a family relationship. Required
@@ -803,18 +820,21 @@ def _identity_sentences(body: str, forms: Sequence[str], entity_type: str) -> Li
 def _identity_complement(sentence: str, form: str, entity_type: str) -> Optional[str]:
     """The complement of an identity clause about ``form``, if there is one.
 
-    The name has to sit immediately before the verb. A proximity window would
-    read "Dana is the certification owner" as a statement about Frank for
-    standing in the same sentence, which is the attribution error that puts
-    people in jobs they do not hold.
+    The name has to sit immediately before the verb, or before a companion
+    the sentence adds with "along with" or a similar joiner. A proximity
+    window would read "Dana is the certification owner" as a statement about
+    Frank for standing in the same sentence, which is the attribution error
+    that puts people in jobs they do not hold.
     """
     anchor = rf"(?<![\w'’-]){re.escape(form)}(?![\w'’-])"
 
     copular = re.search(
-        rf"{anchor}\s+{_COPULA}\s+(?P<complement>[^.?!]{{1,180}})", sentence, re.IGNORECASE
+        rf"{anchor}(?:{_ADDITIVE_COMPANION})?\s+{_COPULA}\s+(?P<complement>[^.?!]{{1,180}})",
+        sentence,
+        re.IGNORECASE,
     )
     appositive = re.search(
-        rf"{anchor}\s*,\s*(?P<complement>(?:our|the|a|an)?\s*[^,.?!]{{1,140}}),",
+        rf"{anchor}(?:{_ADDITIVE_APPOSITIVE})?\s*,\s*(?P<complement>(?:our|the|a|an)?\s*[^,.?!]{{1,140}}),",
         sentence,
         re.IGNORECASE,
     )
@@ -829,6 +849,8 @@ def _identity_complement(sentence: str, form: str, entity_type: str) -> Optional
             # A person needs a named role or relationship. Everything else a
             # person "is" in a working corpus is a status, a mood, or a
             # calendar entry.
+            if _DENIED_COMPLEMENT.search(complement):
+                continue
             if _ROLE_NOUN.search(complement):
                 return complement
             continue

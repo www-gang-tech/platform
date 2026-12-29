@@ -408,6 +408,56 @@ class NoInventedRoleTests(ProfileTestCase):
 
         self.assertEqual([item for item in profile.statements if item.kind == "statement"], [])
 
+    def test_an_additive_companion_still_identifies_the_first_name(self):
+        seeded = self.seed()
+        write_markdown(
+            self.home / "vault/documents/along-with.md",
+            {
+                "id": "01a0be00-0000-7000-a000-00000000b022",
+                "type": "knowledge",
+                "source_type": "drive-file",
+                "title": "Founder note",
+                "visibility": "private",
+                "status": "active",
+                "created": "2026-07-03",
+                "updated": "2026-07-03",
+            },
+            "Frank Godchaux, along with Dana Reyes, is a co-founder of GANG.\n",
+        )
+        self.entities().add_mention(
+            "01a0be00-0000-7000-a000-00000000b022", seeded["frank"].id, excerpt="Frank Godchaux"
+        )
+        self.entities().add_mention(
+            "01a0be00-0000-7000-a000-00000000b022", seeded["dana"].id, excerpt="Dana Reyes"
+        )
+        self.build_index()
+
+        frank = self.profiles().profile(seeded["frank"].id)
+        quoted = [item.quote for item in frank.statements if item.kind == "statement"]
+        self.assertTrue(any("along with Dana Reyes" in quote for quote in quoted))
+
+        write_markdown(
+            self.home / "vault/documents/along-with-denial.md",
+            {
+                "id": "01a0be00-0000-7000-a000-00000000b023",
+                "type": "knowledge",
+                "source_type": "drive-file",
+                "title": "Founder denial",
+                "visibility": "private",
+                "status": "active",
+                "created": "2026-07-04",
+                "updated": "2026-07-04",
+            },
+            "Dana Reyes, along with Frank Godchaux, is not a co-founder of GANG.\n",
+        )
+        self.entities().add_mention(
+            "01a0be00-0000-7000-a000-00000000b023", seeded["dana"].id, excerpt="Dana Reyes"
+        )
+        self.build_index()
+        dana = self.profiles().profile(seeded["dana"].id)
+        dana_quoted = [item.quote for item in dana.statements if item.kind == "statement"]
+        self.assertFalse(any("not a co-founder" in quote for quote in dana_quoted))
+
     def test_a_role_sentence_about_someone_else_is_not_attributed(self):
         """The name has to precede the verb, not merely share the sentence."""
         seeded = self.seed()

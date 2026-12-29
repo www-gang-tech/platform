@@ -363,10 +363,89 @@ class RelationExtractionTests(unittest.TestCase):
                 (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
                 (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
             ],
+            "Daniel Hirunrusme, along with Frank Godchaux, is a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme along with Frank Godchaux are co-founders of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme, as well as Frank Godchaux, is a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme, together with Frank Godchaux and Dana Reyes, is a co-founder of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANA, "cofounder_of", COMPANY_GANG),
+            ],
+            "The co-founders of GANG, Daniel Hirunrusme along with Frank Godchaux, signed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "GANG co-founders Daniel Hirunrusme together with Frank Godchaux met.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme, along with Frank Godchaux, co-founders of GANG, signed.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
         }
         for body, expected in cases.items():
             with self.subTest(body=body):
                 self.assertClaims(body, expected)
+
+    def test_an_additive_companion_keeps_every_named_subject(self):
+        self.assertClaims(
+            "Daniel Hirunrusme, along with Frank Godchaux, is a partner at GANG.",
+            [
+                (PERSON_DANIEL, "partner_at", COMPANY_GANG),
+                (PERSON_FRANK, "partner_at", COMPANY_GANG),
+            ],
+        )
+        self.assertClaims(
+            "Daniel Hirunrusme plus Frank Godchaux are co-founders of GANG.",
+            [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+        )
+        duties = sorted(
+            (claim.subject_entity_id, claim.predicate, claim.object_value)
+            for claim in self.claims(
+                "Daniel Hirunrusme, along with Frank Godchaux, is responsible for intake."
+            )
+        )
+        self.assertEqual(
+            duties,
+            [
+                (PERSON_DANIEL, "responsible_for", "intake"),
+                (PERSON_FRANK, "responsible_for", "intake"),
+            ],
+        )
+        # A nearer name is not the subject of a comma splice.
+        self.assertClaims("Frank Godchaux, is a co-founder of GANG.", [])
+        # The companion is not enlisted when the sentence never states a role.
+        self.assertClaims("Daniel Hirunrusme, along with Frank Godchaux, signed the letter.", [])
+        # An earlier name introduced by attribution is not part of the pair.
+        self.assertClaims(
+            "According to Daniel Hirunrusme, Frank Godchaux is a co-founder of GANG.",
+            [(PERSON_FRANK, "cofounder_of", COMPANY_GANG)],
+        )
+        # "and" coordination is unchanged.
+        self.assertClaims(
+            "Daniel Hirunrusme and Frank Godchaux are the co-founders of GANG.",
+            [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+        )
+        self.assertClaims(
+            "Daniel Hirunrusme, along with Frank Godchaux, is not a co-founder of GANG.",
+            [],
+        )
 
     def test_a_stated_title_is_kept_verbatim_as_the_role(self):
         (claim,) = self.claims("Daniel Hirunrusme serves as Chief Executive Officer of GANG.")

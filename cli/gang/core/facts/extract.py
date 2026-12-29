@@ -70,6 +70,15 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[\"“(A-Z0-9])")
 
 #: Placeholder for an entity mention inside a tokenized sentence.
 _TOKEN = "⟦{}⟧"
+_ANY_TOKEN = r"⟦\d+⟧"
+#: Additive coordination, not a contrast or an alternative. "and" stays on
+#: the two-name patterns; a series is read here only when one of these
+#: joiners is present, so "Daniel and Frank" is unchanged.
+_ADDITIVE_JOIN = r"(?:along\s+with|together\s+with|as\s+well\s+as|and\s+also|plus|with)"
+_NAME_JOIN = rf"(?:\s*,\s*(?:and|&|{_ADDITIVE_JOIN})\s+|\s+(?:and|&|{_ADDITIVE_JOIN})\s+)"
+_COORDINATED_NAMES = rf"{_ANY_TOKEN}(?:{_NAME_JOIN}{_ANY_TOKEN})+"
+_TOKEN_INDEX = re.compile(r"⟦(\d+)⟧")
+_ADDITIVE_IN_SPAN = re.compile(rf"\b{_ADDITIVE_JOIN}\b", re.IGNORECASE)
 
 
 def _e(name: str) -> str:
@@ -93,7 +102,13 @@ _DETERMINER = r"(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?"
 
 #: Up to two words of modifier before a role noun ("technical co-founder",
 #: "managing partner"). Checked against ``_BLOCKING_QUALIFIER`` afterwards.
-_MODIFIER = r"(?P<mod>(?:[A-Za-z][\w-]*\s+){0,2}?)"
+#: A copula is not a modifier: "Frank, is a co-founder" is a clause, not an
+#: appositive, and reading it as one attributes the role to the nearer name.
+_MODIFIER_WORD = (
+    r"(?!(?:is|are|was|were|remain|remains|serve|serves|served|"
+    r"act|acts|acted|has|have|been|became|becomes)\b)[A-Za-z][\w-]*"
+)
+_MODIFIER = rf"(?P<mod>(?:{_MODIFIER_WORD}\s+){{0,2}}?)"
 
 #: Role nouns, most specific first. Each maps to a predicate family.
 _ROLE_TERMS: Tuple[Tuple[str, str], ...] = (
@@ -346,6 +361,25 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
                  match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "")
 
+    # "X, along with Z, is a co-founder of Y" / "X as well as Z and W are …"
+    # The two-name "and" pattern never sees the first name, and the appositive
+    # pattern would otherwise read "Z, is a co-founder" as Z's title.
+    copular_additive = re.compile(
+        rf"(?P<subjects>{_COORDINATED_NAMES})\s*,?\s+"
+        rf"(?P<between>(?:(?:also|still|currently|now|officially)\s+)?){_COPULA}\s+"
+        rf"{_DETERMINER}{_MODIFIER}{_ROLE}\s+{_PREP}\s+(?:the\s+)?{_e('o')}",
+        re.IGNORECASE,
+    )
+    for match in copular_additive.finditer(tokenized):
+        subjects = match.group("subjects") or ""
+        if not _ADDITIVE_IN_SPAN.search(subjects):
+            continue
+        if _BLOCKING_QUALIFIER.search(match.group("between") or ""):
+            continue
+        for subject in _mentions_in(subjects, by_token):
+            emit(subject, by_token[int(match.group("o"))],
+                 match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "")
+
     # "X, co-founder of Y," — the appositive must close.
     appositive = re.compile(
         rf"{_e('s1')}\s*,\s+{_DETERMINER}{_MODIFIER}{_ROLE}\s+{_PREP}\s+(?:the\s+)?{_e('o')}\s*(?:[,.;:)]|$)",
@@ -354,6 +388,20 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     for match in appositive.finditer(tokenized):
         emit(by_token[int(match.group("s1"))], by_token[int(match.group("o"))],
              match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "")
+
+    # "X, along with Z, co-founders of Y,"
+    appositive_additive = re.compile(
+        rf"(?P<subjects>{_COORDINATED_NAMES})\s*,\s+"
+        rf"{_DETERMINER}{_MODIFIER}{_ROLE}\s+{_PREP}\s+(?:the\s+)?{_e('o')}\s*(?:[,.;:)]|$)",
+        re.IGNORECASE,
+    )
+    for match in appositive_additive.finditer(tokenized):
+        subjects = match.group("subjects") or ""
+        if not _ADDITIVE_IN_SPAN.search(subjects):
+            continue
+        for subject in _mentions_in(subjects, by_token):
+            emit(subject, by_token[int(match.group("o"))],
+                 match.group("role"), match.group("prep"), RULE_APPOSITIVE, match.group("mod") or "")
 
     # "Y co-founders X and Z" / "Y's founders, X and Z" / "Y CEO X"
     prefix = re.compile(
@@ -368,6 +416,19 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
                  match.group("role"), "of", RULE_ORG_PREFIX)
 
+    prefix_additive = re.compile(
+        rf"{_e('o')}(?:['’]s)?\s+(?P<role>co-?\s?founders?|founders?)"
+        rf"\s*,?\s+(?P<subjects>{_COORDINATED_NAMES})",
+        re.IGNORECASE,
+    )
+    for match in prefix_additive.finditer(tokenized):
+        subjects = match.group("subjects") or ""
+        if not _ADDITIVE_IN_SPAN.search(subjects):
+            continue
+        for subject in _mentions_in(subjects, by_token):
+            emit(subject, by_token[int(match.group("o"))],
+                 match.group("role"), "of", RULE_ORG_PREFIX)
+
     # "the co-founders of Y, X and Z"
     founders_of = re.compile(
         rf"\b(?P<role>co-?\s?founders?|founders?)\s+of\s+{_e('o')}\s*,?\s+{_e('s1')}"
@@ -379,6 +440,18 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
             if match.group(group) is None:
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
+                 match.group("role"), "of", RULE_FOUNDERS_OF)
+
+    founders_of_additive = re.compile(
+        rf"\b(?P<role>co-?\s?founders?|founders?)\s+of\s+{_e('o')}\s*,?\s+(?P<subjects>{_COORDINATED_NAMES})",
+        re.IGNORECASE,
+    )
+    for match in founders_of_additive.finditer(tokenized):
+        subjects = match.group("subjects") or ""
+        if not _ADDITIVE_IN_SPAN.search(subjects):
+            continue
+        for subject in _mentions_in(subjects, by_token):
+            emit(subject, by_token[int(match.group("o"))],
                  match.group("role"), "of", RULE_FOUNDERS_OF)
 
     # "X is responsible for <stated thing>." Present tense only; a plan to be
@@ -397,6 +470,26 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         proposal = _proposal(document_id, subject, RESPONSIBLE_FOR, excerpt, RULE_RESPONSIBLE, value=value)
         if proposal is not None:
             claims.append(proposal)
+
+    responsible_additive = re.compile(
+        rf"(?P<subjects>{_COORDINATED_NAMES})\s*,?\s+(?:is|are|remains|remain)\s+"
+        rf"(?:solely\s+|primarily\s+|directly\s+)?responsible\s+for\s+"
+        rf"(?P<value>[^.;:!?⟦⟧]{{3,120}}?)\s*(?:[.;:!]|$)",
+        re.IGNORECASE,
+    )
+    for match in responsible_additive.finditer(tokenized):
+        subjects = match.group("subjects") or ""
+        if not _ADDITIVE_IN_SPAN.search(subjects):
+            continue
+        value = match.group("value").strip().rstrip(",")
+        if not value or _BLOCKING_QUALIFIER.search(value):
+            continue
+        for subject in _mentions_in(subjects, by_token):
+            proposal = _proposal(
+                document_id, subject, RESPONSIBLE_FOR, excerpt, RULE_RESPONSIBLE, value=value
+            )
+            if proposal is not None:
+                claims.append(proposal)
     return claims
 
 
@@ -523,6 +616,18 @@ def _role_family(role_text: str) -> Optional[str]:
         if re.fullmatch(pattern, role_text, re.IGNORECASE):
             return family
     return None
+
+
+def _mentions_in(span: str, by_token: Dict[int, Mention]) -> List[Mention]:
+    found: List[Mention] = []
+    seen: set = set()
+    for raw in _TOKEN_INDEX.findall(span or ""):
+        number = int(raw)
+        if number in seen or number not in by_token:
+            continue
+        seen.add(number)
+        found.append(by_token[number])
+    return found
 
 
 def _tokenize(sentence: str, mentions: Sequence[Mention]) -> Tuple[str, Dict[int, Mention]]:
