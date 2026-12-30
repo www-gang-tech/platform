@@ -84,6 +84,21 @@ _BLOCKING_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: A role the person no longer holds, or does not hold yet. Kept off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty:
+#: "responsible for the late shipment" is still a duty.
+_ENDED_OR_PENDING_ROLE = re.compile(
+    r"\b(?:late|deceased|incoming)\b",
+    re.IGNORECASE,
+)
+
+#: The same words, but only as the modifier immediately before a role noun.
+_ENDED_OR_PENDING_BEFORE_ROLE = re.compile(
+    r"(?:(?:the|a|an|our|its|their|his|her)\s+)?(?:late|deceased|incoming)"
+    r"(?:\s+[A-Za-z][\w-]*){0,2}\s*$",
+    re.IGNORECASE,
+)
+
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
@@ -322,7 +337,9 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     claims: List[ClaimProposal] = []
 
     def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+        if modifier and (
+            _BLOCKING_QUALIFIER.search(modifier) or _ENDED_OR_PENDING_ROLE.search(modifier)
+        ):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -362,6 +379,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        if _ENDED_OR_PENDING_BEFORE_ROLE.search(tokenized[: match.start("role")]):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -375,6 +394,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        if _ENDED_OR_PENDING_BEFORE_ROLE.search(tokenized[: match.start("role")]):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue

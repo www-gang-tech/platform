@@ -70,7 +70,7 @@ from .store import EntityStore
 #: Bumped whenever the builder's output could change for unchanged evidence.
 #: Stored with every row, so a code change invalidates cached profiles exactly
 #: the way changed evidence does.
-PROFILE_BUILDER_VERSION = 2
+PROFILE_BUILDER_VERSION = 3
 
 PROFILE_PAYLOAD_VERSION = 1
 
@@ -162,6 +162,14 @@ _ROLE_NOUN = re.compile(
     r"brothers?|sisters?|fathers?|mothers?|sons?|daughters?|wives|wife|husbands?|"
     r"spouses?|parents?|cousins?|uncles?|aunts?|nephews?|nieces?|"
     r"grand(?:father|mother|son|daughter)s?)\b",
+    re.IGNORECASE,
+)
+
+#: A role the person no longer holds, or does not hold yet. Quoted as
+#: identity, "the late CEO" would answer "who is X?" with a job that is over
+#: or has not started.
+_ENDED_OR_PENDING_ROLE = re.compile(
+    r"^(?:(?:the|a|an|our|its|their|his|her)\s+)?(?:late|deceased|incoming)\b",
     re.IGNORECASE,
 )
 
@@ -829,6 +837,8 @@ def _identity_complement(sentence: str, form: str, entity_type: str) -> Optional
             # A person needs a named role or relationship. Everything else a
             # person "is" in a working corpus is a status, a mood, or a
             # calendar entry.
+            if _ENDED_OR_PENDING_ROLE.search(complement):
+                continue
             if _ROLE_NOUN.search(complement):
                 return complement
             continue

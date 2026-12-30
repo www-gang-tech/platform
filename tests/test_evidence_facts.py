@@ -400,6 +400,41 @@ class RelationExtractionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertClaims(body, [])
 
+    def test_a_late_deceased_or_incoming_role_is_not_current(self):
+        bodies = [
+            "Daniel Hirunrusme is the late CEO of GANG.",
+            "Daniel Hirunrusme is the late co-founder of GANG.",
+            "Daniel Hirunrusme is late CEO of GANG.",
+            "Daniel Hirunrusme, late CEO of GANG, founded the studio.",
+            "Daniel Hirunrusme, the late co-founder of GANG, signed.",
+            "The late co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
+            "Daniel Hirunrusme is the deceased CEO of GANG.",
+            "Daniel Hirunrusme is the incoming CEO of GANG.",
+            "Daniel Hirunrusme is the incoming co-founder of GANG.",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertClaims(body, [])
+        self.assertClaims(
+            "Daniel Hirunrusme is CEO of GANG.",
+            [(PERSON_DANIEL, "works_for", COMPANY_GANG)],
+        )
+        self.assertClaims(
+            "Daniel Hirunrusme is a co-founder of GANG.",
+            [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)],
+        )
+        duties = [
+            "Daniel Hirunrusme is responsible for the late shipment.",
+            "Daniel Hirunrusme is responsible for the late CEO briefing.",
+            "Daniel Hirunrusme is responsible for notifying the late CEO.",
+        ]
+        for body in duties:
+            with self.subTest(body=body):
+                claims = self.claims(body)
+                self.assertEqual(len(claims), 1)
+                self.assertEqual(claims[0].predicate, "responsible_for")
+                self.assertEqual(claims[0].subject_entity_id, PERSON_DANIEL)
+
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")
         self.assertEqual(claim.confidence, "medium")

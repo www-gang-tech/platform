@@ -28,10 +28,13 @@ from core.ask import ConversationOptions, ConversationService
 from core.ask import deterministic as deterministic_module
 from core.ask import intent as intent_module
 from core.entities import EntityService
+from core.entities.model import EntityRecord
 from core.entities.profiles import (
     PROFILE_BUILDER_VERSION,
     EntityProfileService,
     ProfileStore,
+    _identity_sentences,
+    _surface_forms,
 )
 from core.private_index import FOUNDATIONAL_TYPE, PrivateKnowledgeIndex
 
@@ -407,6 +410,32 @@ class NoInventedRoleTests(ProfileTestCase):
         profile = self.profiles().profile(seeded["dana"].id)
 
         self.assertEqual([item for item in profile.statements if item.kind == "statement"], [])
+
+    def test_a_late_or_incoming_role_is_not_quoted_as_identity(self):
+        record = EntityRecord(
+            id="01a0be00-0000-7000-a000-00000000d001",
+            type="person",
+            name="Daniel Hirunrusme",
+            aliases=["Daniel"],
+            emails=[],
+        )
+        forms = _surface_forms(record)
+        self.assertEqual(
+            _identity_sentences("Daniel Hirunrusme is the late CEO of GANG.", forms, "person"),
+            [],
+        )
+        self.assertEqual(
+            _identity_sentences("Daniel Hirunrusme is the incoming CEO of GANG.", forms, "person"),
+            [],
+        )
+        self.assertEqual(
+            _identity_sentences(
+                "Daniel Hirunrusme, the late co-founder of GANG, signed.", forms, "person"
+            ),
+            [],
+        )
+        quoted = _identity_sentences("Daniel Hirunrusme is CEO of GANG.", forms, "person")
+        self.assertEqual(quoted, ["Daniel Hirunrusme is CEO of GANG."])
 
     def test_a_role_sentence_about_someone_else_is_not_attributed(self):
         """The name has to precede the verb, not merely share the sentence."""
