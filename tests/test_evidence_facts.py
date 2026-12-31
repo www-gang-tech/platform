@@ -595,6 +595,52 @@ class DecisionExtractionTests(unittest.TestCase):
         self.assertEqual(self.decisions(body, formal=True)[0][1], "approved")
         self.assertEqual(self.decisions(body, formal=False), [])
 
+    def test_a_hedged_or_hearsay_agreement_is_not_a_decision(self):
+        absent = [
+            "The team almost agreed to use the thicker carton.\n",
+            "The team nearly agreed to use the thicker carton.\n",
+            "The team has almost agreed to use the thicker carton.\n",
+            "The board had nearly decided to use the thicker carton.\n",
+            "The team supposedly agreed to use the thicker carton.\n",
+            "The team reportedly approved the outer carton design.\n",
+            "Management allegedly decided to use the thicker carton.\n",
+            "The founders apparently agreed to use the thicker carton.\n",
+            "We purportedly agreed to ship the thicker carton.\n",
+            (
+                "Packaging Handoff decisions\n"
+                ": The team almost agreed to use the outer carton. Jess will prototype it.\n"
+            ),
+        ]
+        for body in absent:
+            with self.subTest(body=body):
+                self.assertEqual(self.decisions(body), [])
+
+        topic = (
+            "Packaging Handoff decisions\n"
+            ": The team almost agreed to use the outer carton. The team agreed to use the top foam.\n"
+        )
+        self.assertEqual(
+            self.decisions(topic, formal=False),
+            [("The team agreed to use the top foam.", "agreed", "Packaging Handoff")],
+        )
+        compound = "The team almost agreed to the wrap and agreed to use the foam.\n"
+        self.assertEqual(
+            self.decisions(compound),
+            [("The team almost agreed to the wrap and agreed to use the foam.", "agreed", "")],
+        )
+
+        kept = [
+            ("The team agreed to use the thicker carton.\n", "agreed"),
+            ("The team has agreed to use the thicker carton.\n", "agreed"),
+            ("The team agreed almost unanimously to use the thicker carton.\n", "agreed"),
+            ("The team, which almost left, agreed to use the thicker carton.\n", "agreed"),
+            ("Daniel and Frank approved the thicker carton for the first shipment.\n", "approved"),
+        ]
+        for body, status in kept:
+            with self.subTest(body=body):
+                found = self.decisions(body)
+                self.assertEqual([item[1] for item in found], [status])
+
     def test_what_is_not_a_decision(self):
         bodies = [
             "Decision Required\n\nChoose the print vendor.\n",

@@ -13,11 +13,14 @@ decided. Four markers count:
 ``decision-topic``
     A meeting-summary topic named "… decisions" followed by its ``: …``
     paragraph, from which the sentences carrying a decision verb are kept.
+    A hedge or hearsay adverb against that verb does not qualify.
 ``group-agreement``
     In formal notes only: a sentence whose subject is the team, the group,
     the board, management, or named people, and whose verb is agreed,
     decided, approved, rejected, aligned on, or chose. "No decision was made
-    to …" is recorded too, as an explicit *non*-decision.
+    to …" is recorded too, as an explicit *non*-decision. A hedge or hearsay
+    adverb immediately before that verb — "almost agreed", "supposedly
+    agreed" — names a decision that was not stated, so it is not recorded.
 
 What never counts: a question (the ``Decision`` headings in a forward agenda
 are questions still to be answered), "Decision required", anything in bulk
@@ -106,16 +109,25 @@ _GROUP_SUBJECT = (
     r"we|both\s+founders|all\s+parties|everyone)|"
     r"[A-Z][a-z]+(?:\s*,\s*[A-Z][a-z]+)*\s+(?:and|&)\s+[A-Z][a-z]+)"
 )
+_GROUP_VERB = r"agreed|decided|approved|rejected|aligned\s+(?:on|around)|chose|selected|settled\s+on"
 _GROUP_AGREEMENT = re.compile(
-    rf"^(?:{_GROUP_SUBJECT})\b[^.?!]{{0,40}}?\b"
-    r"(?P<verb>agreed|decided|approved|rejected|aligned\s+(?:on|around)|chose|selected|settled\s+on)\b",
+    rf"^(?:{_GROUP_SUBJECT})\b[^.?!]{{0,40}}?\b(?P<verb>{_GROUP_VERB})\b",
 )
+_GROUP_VERB_LATER = re.compile(rf"\b(?P<verb>{_GROUP_VERB})\b")
 _PROCEDURAL = re.compile(
     r"\b(?:agreed|decided)\s+to\s+(?:discuss|revisit|meet|follow\s+up|review|consider|think|"
     r"continue\s+discussing|reconvene|circle\s+back|table|defer|schedule)\b",
     re.IGNORECASE,
 )
 _NEGATED = re.compile(r"\b(?:not|never|no|didn['’]t|did\s+not|hasn['’]t|haven['’]t|yet\s+to)\b", re.IGNORECASE)
+#: A hedge or hearsay adverb parked against the verb. "The team almost
+#: agreed" did not agree; "agreed almost unanimously" did. The hedge has to
+#: end the lead, so a hedge in another clause stays with that clause.
+_HEDGED_VERB = re.compile(
+    r"\b(?:(?:has|have|had)\s+)?(?:almost|nearly|supposedly|reportedly|"
+    r"allegedly|apparently|purportedly)\s+$",
+    re.IGNORECASE,
+)
 _NON_DECISION = re.compile(
     r"^(?:no\s+(?:final\s+)?decision\s+(?:was|has\s+been)\s+(?:made|reached|taken)|"
     r"no\s+(?:final\s+)?[\w-]+(?:\s+[\w-]+){0,4}\s+(?:was|has\s+been)\s+approved)\b",
@@ -338,9 +350,18 @@ def _enclosing_section(lines: Sequence[str], start: int) -> str:
     return ""
 
 
+def _states_decision(sentence: str) -> bool:
+    """A decision verb that is not hedged. "Almost agreed" names a decision
+    that was not stated; "agreed to use the foam" does."""
+    return any(
+        not _HEDGED_VERB.search(sentence[: match.start()])
+        for match in _DECISION_VERB.finditer(sentence)
+    )
+
+
 def _topic_decisions(text: str, topic: str) -> List[DecisionCandidate]:
     parts = sentences(display_text(text))
-    chosen = [part for part in parts if _DECISION_VERB.search(part)]
+    chosen = [part for part in parts if _states_decision(part)]
     candidates = []
     for sentence in chosen:
         status = STATUS_REJECTED if re.search(r"\brejected\b", sentence, re.IGNORECASE) and not re.search(
@@ -359,6 +380,19 @@ def _group_agreement(sentence: str) -> Optional[DecisionCandidate]:
     match = _GROUP_AGREEMENT.match(text)
     if not match:
         return None
+    if _HEDGED_VERB.search(text[: match.start("verb")]):
+        # "almost agreed to the wrap and agreed to use the foam" — the hedge
+        # is not the decision, but a later verb in the same sentence can be.
+        match = next(
+            (
+                later
+                for later in _GROUP_VERB_LATER.finditer(text, match.end())
+                if not _HEDGED_VERB.search(text[: later.start("verb")])
+            ),
+            None,
+        )
+        if match is None:
+            return None
     lead = text[: match.start("verb")]
     if _NEGATED.search(lead) or _PROCEDURAL.search(text):
         return None
