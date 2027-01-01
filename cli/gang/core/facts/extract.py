@@ -84,6 +84,19 @@ _BLOCKING_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: A role the person is leaving, or has not taken yet. Kept off
+#: ``_BLOCKING_QUALIFIER`` because that list also scans a stated duty:
+#: "responsible for the outgoing CEO briefing" is still a duty.
+_NONCURRENT_ROLE = re.compile(
+    r"\b(?:outgoing|departing|retiring|next)\b",
+    re.IGNORECASE,
+)
+_NONCURRENT_ROLE_BEFORE = re.compile(
+    r"(?<![\w])(?:outgoing|departing|retiring|next)"
+    r"(?:\s+|-)(?:(?:a|an|the|one\s+of\s+the|our|its|their|his|her)\s+)?$",
+    re.IGNORECASE,
+)
+
 _COPULA = (
     r"(?:is|was|are|were|remains|remain|serves\s+as|served\s+as|serve\s+as|acts\s+as|"
     r"acted\s+as|has\s+been|have\s+been|became|becomes)"
@@ -322,7 +335,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     claims: List[ClaimProposal] = []
 
     def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+        if modifier and (_BLOCKING_QUALIFIER.search(modifier) or _NONCURRENT_ROLE.search(modifier)):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -362,6 +375,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in prefix.finditer(tokenized):
+        if _noncurrent_immediately_before(tokenized, match.start("role")):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -375,6 +390,8 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         re.IGNORECASE,
     )
     for match in founders_of.finditer(tokenized):
+        if _noncurrent_immediately_before(tokenized, match.start("role")):
+            continue
         for group in ("s1", "s2"):
             if match.group(group) is None:
                 continue
@@ -487,6 +504,11 @@ def _parse_title_line(line: str, index: EntityIndex) -> Optional[Tuple[Mention, 
     if not role_text or not role_pattern.match(role_text):
         return None
     return organization, role_text
+
+
+def _noncurrent_immediately_before(tokenized: str, start: int) -> bool:
+    """Whether an outgoing or not-yet role is attached to the noun at ``start``."""
+    return bool(_NONCURRENT_ROLE_BEFORE.search(tokenized[:start]))
 
 
 def _predicate_for(role_text: str, prep: str) -> Tuple[Optional[str], str]:
