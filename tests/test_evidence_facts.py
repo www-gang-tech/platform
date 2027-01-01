@@ -395,10 +395,49 @@ class RelationExtractionTests(unittest.TestCase):
             "Is Daniel Hirunrusme a co-founder of GANG?",
             "Daniel Hirunrusme is a co-founder of GANG-Tech.",
             "Daniel Hirunrusme, co-founder of Gang Tech, LLC, signed.",
+            "Daniel Hirunrusme is the outgoing CEO of GANG.",
+            "Daniel Hirunrusme is the departing CEO of GANG.",
+            "Daniel Hirunrusme is the retiring president of GANG.",
+            "Daniel Hirunrusme is the next CEO of GANG.",
+            "Daniel Hirunrusme is the outgoing co-founder of GANG.",
+            "Daniel Hirunrusme, the outgoing CEO of GANG, signed the letter.",
+            "Daniel Hirunrusme, next CEO of GANG, signed the letter.",
+            "The outgoing co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
+            "The next co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
         ]
         for body in bodies:
             with self.subTest(body=body):
                 self.assertClaims(body, [])
+
+    def test_a_current_role_and_a_duty_that_mentions_an_outgoing_one_still_record(self):
+        self.assertClaims(
+            "Daniel Hirunrusme is CEO of GANG.",
+            [(PERSON_DANIEL, "works_for", COMPANY_GANG)],
+        )
+        self.assertClaims(
+            "Daniel Hirunrusme is a co-founder of GANG.",
+            [(PERSON_DANIEL, "cofounder_of", COMPANY_GANG)],
+        )
+        self.assertClaims(
+            "The co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
+            [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+        )
+        self.assertClaims(
+            "After the next meeting, the co-founders of GANG, Daniel Hirunrusme and Frank Godchaux, met.",
+            [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
+            ],
+        )
+        (duty,) = self.claims("Daniel Hirunrusme is responsible for the outgoing CEO briefing.")
+        self.assertEqual(duty.predicate, "responsible_for")
+        (duty,) = self.claims("Daniel Hirunrusme is responsible for notifying the outgoing CEO.")
+        self.assertEqual(duty.predicate, "responsible_for")
+        (duty,) = self.claims("Daniel Hirunrusme is responsible for the next shipment.")
+        self.assertEqual(duty.predicate, "responsible_for")
 
     def test_a_person_named_only_by_alias_is_kept_below_high_confidence(self):
         (claim,) = self.claims("Daniel is a co-founder of GANG.")

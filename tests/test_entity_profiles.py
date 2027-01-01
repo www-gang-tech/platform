@@ -32,6 +32,7 @@ from core.entities.profiles import (
     PROFILE_BUILDER_VERSION,
     EntityProfileService,
     ProfileStore,
+    _identity_sentences,
 )
 from core.private_index import FOUNDATIONAL_TYPE, PrivateKnowledgeIndex
 
@@ -407,6 +408,25 @@ class NoInventedRoleTests(ProfileTestCase):
         profile = self.profiles().profile(seeded["dana"].id)
 
         self.assertEqual([item for item in profile.statements if item.kind == "statement"], [])
+
+    def test_an_outgoing_or_next_role_is_not_quoted_as_identity(self):
+        forms = ["Frank Godchaux", "Frank"]
+        blocked = [
+            "Frank Godchaux is the outgoing CEO of GANG.",
+            "Frank Godchaux is the departing CEO of GANG.",
+            "Frank Godchaux is the retiring president of GANG.",
+            "Frank Godchaux is the next CEO of GANG.",
+            "Frank Godchaux, the outgoing CEO of GANG, signed the letter.",
+        ]
+        for sentence in blocked:
+            with self.subTest(sentence=sentence):
+                self.assertEqual(_identity_sentences(sentence, forms, "person"), [])
+        kept = _identity_sentences("Frank Godchaux is a co-founder of GANG.", forms, "person")
+        self.assertEqual(kept, ["Frank Godchaux is a co-founder of GANG."])
+        later = _identity_sentences(
+            "Frank Godchaux is CEO of GANG after the next board meeting.", forms, "person"
+        )
+        self.assertEqual(later, ["Frank Godchaux is CEO of GANG after the next board meeting."])
 
     def test_a_role_sentence_about_someone_else_is_not_attributed(self):
         """The name has to precede the verb, not merely share the sentence."""
