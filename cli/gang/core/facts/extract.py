@@ -3,6 +3,7 @@
 Only statements the document makes outright produce a claim:
 
 * "Daniel Hirunrusme is a co-founder of GANG."
+* "Daniel Hirunrusme is a co-founder and CEO of GANG."
 * "GANG co-founders Daniel Hirunrusme and Frank Godchaux …"
 * "Daniel Hirunrusme, co-founder of GANG, …"
 * a signature block — name, ``Organization, Title``, and the person's own
@@ -113,8 +114,15 @@ _ROLE_TERMS: Tuple[Tuple[str, str], ...] = (
     ("manufacturer", r"(?:contract\s+)?manufacturers?|factory|fabricators?"),
 )
 
-_ROLE = "(?P<role>" + "|".join(pattern for _, pattern in _ROLE_TERMS) + ")"
+_ROLE_NOUN = "(?:" + "|".join(pattern for _, pattern in _ROLE_TERMS) + ")"
+_ROLE = "(?P<role>" + _ROLE_NOUN + ")"
 _PREP = r"(?P<prep>of|at|for|to|with)"
+#: A role noun is not a modifier. Without this, "co-founder and CEO of GANG"
+#: treats "co-founder and" as the modifier and keeps only CEO.
+_ROLE_IN_MODIFIER = re.compile(rf"\b{_ROLE_NOUN}\b", re.IGNORECASE)
+_COORD_ROLE1 = rf"(?P<role1>{_ROLE_NOUN})"
+_COORD_ROLE2 = rf"(?P<role2>{_ROLE_NOUN})"
+_PREP2 = r"(?P<prep2>of|at|for|to|with)"
 
 
 @dataclass(frozen=True)
@@ -322,7 +330,7 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
     claims: List[ClaimProposal] = []
 
     def emit(subject: Mention, target: Mention, role_text: str, prep: str, rule: str, modifier: str = "") -> None:
-        if modifier and _BLOCKING_QUALIFIER.search(modifier):
+        if modifier and (_BLOCKING_QUALIFIER.search(modifier) or _ROLE_IN_MODIFIER.search(modifier)):
             return
         predicate, role = _predicate_for(role_text, prep)
         if predicate is None:
@@ -331,9 +339,57 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
         if proposal is not None:
             claims.append(proposal)
 
+    def emit_subjects(match: "re.Match", rule: str, roles: Sequence[Tuple[str, str, str]]) -> None:
+        if _BLOCKING_QUALIFIER.search(match.groupdict().get("between") or ""):
+            return
+        modifier = match.group("mod") or ""
+        groups = match.groupdict()
+        for group in ("s1", "s2"):
+            token = groups.get(group)
+            if token is None:
+                continue
+            subject = by_token[int(token)]
+            for role_text, prep, object_group in roles:
+                emit(subject, by_token[int(match.group(object_group))], role_text, prep, rule, modifier)
+
+    subject_pat = rf"{_e('s1')}(?:\s*,?\s*(?:and|&)\s*{_e('s2')})?"
+    between = r"(?P<between>(?:(?:also|still|currently|now|officially)\s+)?)"
+
+    # "X is a co-founder and CEO of Y" / "X is a co-founder of Y and CEO of Y"
+    copular_shared = re.compile(
+        rf"{subject_pat}\s+{between}{_COPULA}\s+(?:both\s+)?{_DETERMINER}{_MODIFIER}{_COORD_ROLE1}\s+"
+        rf"(?:and|&)\s+{_DETERMINER}{_COORD_ROLE2}\s+{_PREP}\s+(?:the\s+)?{_e('o')}",
+        re.IGNORECASE,
+    )
+    for match in copular_shared.finditer(tokenized):
+        emit_subjects(
+            match,
+            RULE_COPULAR,
+            (
+                (match.group("role1"), match.group("prep"), "o"),
+                (match.group("role2"), match.group("prep"), "o"),
+            ),
+        )
+
+    copular_repeated = re.compile(
+        rf"{subject_pat}\s+{between}{_COPULA}\s+{_DETERMINER}{_MODIFIER}{_COORD_ROLE1}\s+"
+        rf"{_PREP}\s+(?:the\s+)?{_e('o')}\s+(?:and|&)\s+{_DETERMINER}{_COORD_ROLE2}\s+"
+        rf"{_PREP2}\s+(?:the\s+)?{_e('o2')}",
+        re.IGNORECASE,
+    )
+    for match in copular_repeated.finditer(tokenized):
+        emit_subjects(
+            match,
+            RULE_COPULAR,
+            (
+                (match.group("role1"), match.group("prep"), "o"),
+                (match.group("role2"), match.group("prep2"), "o2"),
+            ),
+        )
+
     # "X is a co-founder of Y" / "X and Z are co-founders of Y"
     copular = re.compile(
-        rf"{_e('s1')}(?:\s*,?\s*(?:and|&)\s*{_e('s2')})?\s+(?P<between>(?:(?:also|still|currently|now|officially)\s+)?){_COPULA}\s+"
+        rf"{subject_pat}\s+{between}{_COPULA}\s+"
         rf"{_DETERMINER}{_MODIFIER}{_ROLE}\s+{_PREP}\s+(?:the\s+)?{_e('o')}",
         re.IGNORECASE,
     )
@@ -345,6 +401,38 @@ def _sentence_claims(document_id: str, sentence: str, index: EntityIndex) -> Ite
                 continue
             emit(by_token[int(match.group(group))], by_token[int(match.group("o"))],
                  match.group("role"), match.group("prep"), RULE_COPULAR, match.group("mod") or "")
+
+    # "X, co-founder and CEO of Y," / "X, co-founder of Y and CEO of Y,"
+    appositive_shared = re.compile(
+        rf"{_e('s1')}\s*,\s+(?:both\s+)?{_DETERMINER}{_MODIFIER}{_COORD_ROLE1}\s+"
+        rf"(?:and|&)\s+{_DETERMINER}{_COORD_ROLE2}\s+{_PREP}\s+(?:the\s+)?{_e('o')}\s*(?:[,.;:)]|$)",
+        re.IGNORECASE,
+    )
+    for match in appositive_shared.finditer(tokenized):
+        emit_subjects(
+            match,
+            RULE_APPOSITIVE,
+            (
+                (match.group("role1"), match.group("prep"), "o"),
+                (match.group("role2"), match.group("prep"), "o"),
+            ),
+        )
+
+    appositive_repeated = re.compile(
+        rf"{_e('s1')}\s*,\s+{_DETERMINER}{_MODIFIER}{_COORD_ROLE1}\s+"
+        rf"{_PREP}\s+(?:the\s+)?{_e('o')}\s+(?:and|&)\s+{_DETERMINER}{_COORD_ROLE2}\s+"
+        rf"{_PREP2}\s+(?:the\s+)?{_e('o2')}\s*(?:[,.;:)]|$)",
+        re.IGNORECASE,
+    )
+    for match in appositive_repeated.finditer(tokenized):
+        emit_subjects(
+            match,
+            RULE_APPOSITIVE,
+            (
+                (match.group("role1"), match.group("prep"), "o"),
+                (match.group("role2"), match.group("prep2"), "o2"),
+            ),
+        )
 
     # "X, co-founder of Y," — the appositive must close.
     appositive = re.compile(
