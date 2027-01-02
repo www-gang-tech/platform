@@ -363,6 +363,38 @@ class RelationExtractionTests(unittest.TestCase):
                 (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
                 (PERSON_FRANK, "cofounder_of", COMPANY_GANG),
             ],
+            "Daniel Hirunrusme is a co-founder and CEO of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANIEL, "works_for", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme is the CEO and co-founder of GANG.": [
+                (PERSON_DANIEL, "works_for", COMPANY_GANG),
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme is a co-founder of GANG and CEO of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANIEL, "works_for", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme is CEO of GANG and a co-founder of GANG.": [
+                (PERSON_DANIEL, "works_for", COMPANY_GANG),
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme is both co-founder and CEO of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANIEL, "works_for", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme, co-founder and CEO of GANG, signed the letter.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANIEL, "works_for", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme is a technical co-founder and CEO of GANG.": [
+                (PERSON_DANIEL, "cofounder_of", COMPANY_GANG),
+                (PERSON_DANIEL, "works_for", COMPANY_GANG),
+            ],
+            "Daniel Hirunrusme is founder and CEO of GANG.": [
+                (PERSON_DANIEL, "founder_of", COMPANY_GANG),
+                (PERSON_DANIEL, "works_for", COMPANY_GANG),
+            ],
         }
         for body, expected in cases.items():
             with self.subTest(body=body):
@@ -372,6 +404,15 @@ class RelationExtractionTests(unittest.TestCase):
         (claim,) = self.claims("Daniel Hirunrusme serves as Chief Executive Officer of GANG.")
         self.assertEqual(claim.predicate, "works_for")
         self.assertEqual(claim.role, "Chief Executive Officer")
+
+    def test_a_sentence_that_states_two_roles_keeps_both(self):
+        claims = {
+            (claim.predicate, claim.role)
+            for claim in self.claims("Daniel Hirunrusme is a co-founder and CEO of GANG.")
+        }
+        self.assertEqual(claims, {("cofounder_of", ""), ("works_for", "CEO")})
+        (technical,) = self.claims("Daniel Hirunrusme is a technical co-founder of GANG.")
+        self.assertEqual(technical.predicate, "cofounder_of")
 
     def test_participation_never_produces_a_role(self):
         bodies = [
@@ -395,6 +436,10 @@ class RelationExtractionTests(unittest.TestCase):
             "Is Daniel Hirunrusme a co-founder of GANG?",
             "Daniel Hirunrusme is a co-founder of GANG-Tech.",
             "Daniel Hirunrusme, co-founder of Gang Tech, LLC, signed.",
+            "Daniel Hirunrusme is not a co-founder and CEO of GANG.",
+            "Daniel Hirunrusme is a former co-founder and CEO of GANG.",
+            "Daniel Hirunrusme is a potential co-founder and CEO of GANG.",
+            "Daniel Hirunrusme is a co-founder and CEO of GANG-Tech.",
         ]
         for body in bodies:
             with self.subTest(body=body):
